@@ -508,21 +508,23 @@ def on_key_event(window, key, scancode, action, modifiers):
             if key == glfw.KEY_PERIOD:
                 push_object_control(window, 1)
             if key == glfw.KEY_S:
-                corrected_walls = []
-                for wall in walls:
-                    cur_wall = []
-                    for i in wall:
-                        if type(i) == bool:
-                            cur_wall.append(i)
-                        else:
-                            cur_wall.append(float(i))
-                    corrected_walls.append(cur_wall)
-                print(corrected_walls)
+                print_design_as_text()
         if (key == glfw.KEY_ESCAPE) or (key == glfw.KEY_TAB):
             editmode = not editmode
             dragging_point = False
             ui_redraw = True
 
+def print_design_as_text():
+    corrected_walls = []
+    for wall in walls:
+        cur_wall = []
+        for i in wall:
+            if type(i) == bool:
+                cur_wall.append(i)
+            else:
+                cur_wall.append(float(i))
+        corrected_walls.append(cur_wall)
+    print(corrected_walls)
 
 def add_fold_control():
     if closest_dist_sq ** 0.5 * camera_zoom < selection_dist:
@@ -805,3 +807,5 @@ def main():
 
 if __name__ == "__main__":
     main()
+    print("Design at close:")
+    print_design_as_text()
