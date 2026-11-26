@@ -4,7 +4,7 @@ import math
 import glfw
 from PIL import Image, ImageDraw, ImageFont
 
-walls = [[-1,2,1,1,True,-6,3,3,3,-3],[-1,-7,1,-10,False,-6,3,3,3,-3]] #wall format: x_start, x_end, y, z, vertical?, dist, +[dist]*n (signed dist)
+walls = [[0,50,1,1,True,-6,3,3,3,-3],[20,200,1,-10,False,-6,3,3,3,-3]] #wall format: x_start, x_end, y, z, vertical?, dist, +[dist]*n (signed dist)
 girders = []
 cuts = []
 
@@ -16,6 +16,7 @@ x_step_small = 5
 x_step_large = 100
 initial_zoom = 0.01
 zoom_rate = 1.2
+selection_dist = 0.1
 
 warning_timeout = 2
 
@@ -175,41 +176,89 @@ def resize(window, width, height):
     setup(window)
 
 def render():
-    global ui_redraw, last_warnings
-    global closest_dist_sq, closest_index, closest_pos
-
     ctx.screen.clear(0.0, 0.0, 0.0, 1.0)
 
-    rectangles = []
-    points_l = []
+    draw_and_calc_walls()
+    draw_and_calc_highlight()
+    draw_ui()
+
+def draw_and_calc_walls():
+    global active_walls
+
+    active_walls = []
     for wall in walls:
-        rectangles_i, points_l_i = wall_to_rects_and_points(wall)
-        rectangles += rectangles_i
-        points_l += points_l_i
+        if x >= wall[0] and x <= wall[1]:
+            active_walls.append(True)
+        else:
+            active_walls.append(False)
 
-    #draw rectangles
-    basicprog['col'] = (1,1,1,0.5)
-    for rect in rectangles:
-        data = np.array((([[rect[0],rect[1]],
-                            [rect[0]+rect[2],rect[1]],
-                            [rect[0],rect[1]+rect[3]],
-                            [rect[0]+rect[2],rect[1]+rect[3]]] - camera_center) * camera_zoom * axis_scale).flatten(),dtype=np.float32).tobytes()
-        rect_buf.write(data)
-        rect_vao.render(moderngl.TRIANGLE_STRIP)
+    #draw rectangles and collect points
+    points_l = []
+    for w in range(len(walls)):
+        rectangles_i, points_l_i = wall_to_rects_and_points(walls[w])
+        if active_walls[w]:
+            if walls[w][0] == x: #start color
+                basicprog['col'] = (0.5,1,0.5,0.5)
+            elif walls[w][1] == x: #end color
+                basicprog['col'] = (1,0.5,0.5,0.5)
+            else: #generic active color
+                basicprog['col'] = (1,1,1,0.5)
+            points_l += points_l_i
+        else: #inactive color
+            basicprog['col'] = (0.5,0.5,1,0.1)
 
-    #draw points
-    instanceprog['col'] = (1,1,1)
-    instanceprog['radius'] = 0.005
-    #points_l = []
-    #for rect in rectangles:
-    #    points_l += [[rect[0],rect[1]],[rect[0]+rect[2],rect[1]],[rect[0],rect[1]+rect[3]],[rect[0]+rect[2],rect[1]+rect[3]]]
-    points = (np.array(points_l,dtype=np.float32) - camera_center) * camera_zoom * axis_scale
-    num_points = points.shape[0]
-    vertices_buf.orphan(8*len(points))
-    vertices_buf.write(points.flatten())
-    circle_vao.render(moderngl.TRIANGLE_FAN,instances=num_points)
+        for rect in rectangles_i:
+            data = np.array((([[rect[0],rect[1]],
+                                [rect[0]+rect[2],rect[1]],
+                                [rect[0],rect[1]+rect[3]],
+                                [rect[0]+rect[2],rect[1]+rect[3]]] - camera_center) * camera_zoom * axis_scale).flatten(),dtype=np.float32).tobytes()
+            rect_buf.write(data)
+            rect_vao.render(moderngl.TRIANGLE_STRIP)
 
-    #draw ui
+    if True in active_walls:
+        #draw points
+        instanceprog['col'] = (1,1,1)
+        instanceprog['radius'] = 0.005
+        #points_l = []
+        #for rect in rectangles:
+        #    points_l += [[rect[0],rect[1]],[rect[0]+rect[2],rect[1]],[rect[0],rect[1]+rect[3]],[rect[0]+rect[2],rect[1]+rect[3]]]
+        points = (np.array(points_l,dtype=np.float32) - camera_center) * camera_zoom * axis_scale
+        num_points = points.shape[0]
+        vertices_buf.orphan(8*len(points))
+        vertices_buf.write(points.flatten())
+        circle_vao.render(moderngl.TRIANGLE_FAN,instances=num_points)
+
+def draw_and_calc_highlight():
+    global closest_dist_sq, closest_index, closest_pos
+
+    if not dragging_point:
+        closest_dist_sq = float('inf')
+        closest_index = [0,0] #rectangle, point
+        closest_pos = [0,0]
+        for w in range(len(walls)):
+            if active_walls[w]:
+                points = wall_to_points(walls[w])
+                for i in range(len(points)):
+                    dist_sq = (mouse_pos_world[0] - points[i][0])**2 + (mouse_pos_world[1] - points[i][1])**2
+                    if dist_sq < closest_dist_sq:
+                        closest_dist_sq = dist_sq
+                        closest_index = [w, i]
+                        closest_pos = points[i]
+    if closest_dist_sq ** 0.5 * camera_zoom < selection_dist:
+        if not dragging_point:
+            instanceprog['col'] = (1,0.3,0.1)
+            instanceprog['radius'] = 0.007
+        else:
+            instanceprog['col'] = (1,0,0)
+            instanceprog['radius'] = 0.009
+        points = (np.array(closest_pos,dtype=np.float32) - camera_center) * camera_zoom * axis_scale
+        vertices_buf.orphan(8)
+        vertices_buf.write(points)
+        circle_vao.render(moderngl.TRIANGLE_FAN,instances=1)
+
+def draw_ui():
+    global ui_redraw, last_warnings
+
     for warning in warnings:
         if warning[1] + warning_timeout < glfw.get_time():
             warnings.remove(warning)
@@ -219,7 +268,7 @@ def render():
 
     if ui_redraw:
         ui_redraw = False
-        ui = Image.new("RGBA", (int(ui_size[0] * screen_coord_scale[0]), int(ui_size[1] * screen_coord_scale[1])), (255, 255, 255, 10))
+        ui = Image.new("RGBA", (int(ui_size[0] * screen_coord_scale[0]), int(ui_size[1] * screen_coord_scale[1])), (255, 255, 255, 0))
         d = ImageDraw.Draw(ui)
 
         #info
@@ -240,30 +289,8 @@ def render():
         ui_texture.write(ui.tobytes())
     ui_vao.render(moderngl.TRIANGLE_STRIP)
 
-    #highlight closest point
-    if not dragging_point:
-        closest_dist_sq = float('inf')
-        closest_index = [0,0] #rectangle, point
-        closest_pos = [0,0]
-        for w in range(len(walls)):
-            points = wall_to_points(walls[w])
-            for i in range(len(points)):
-                dist_sq = (mouse_pos_world[0] - points[i][0])**2 + (mouse_pos_world[1] - points[i][1])**2
-                if dist_sq < closest_dist_sq:
-                    closest_dist_sq = dist_sq
-                    closest_index = [w, i]
-                    closest_pos = points[i]
-    if closest_dist_sq ** 0.5 * camera_zoom < 0.1:
-        if not dragging_point:
-            instanceprog['col'] = (1,0.3,0.1)
-            instanceprog['radius'] = 0.007
-        else:
-            instanceprog['col'] = (1,0,0)
-            instanceprog['radius'] = 0.009
-        points = (np.array(closest_pos,dtype=np.float32) - camera_center) * camera_zoom * axis_scale
-        vertices_buf.orphan(8)
-        vertices_buf.write(points)
-        circle_vao.render(moderngl.TRIANGLE_FAN,instances=1)
+def refresh_keyframes():
+    print("TODO: refresh_keyframes")
 
 def split_text_list(initial_text,textlist,max_len):
     cur_txt = initial_text
@@ -295,11 +322,28 @@ def on_key_event(window, key, scancode, action, modifiers):
         x = min(max(x,0),bridge_length)
 
     if action == glfw.PRESS:
-        if key == glfw.KEY_V:
-            walls.append([x, min(x + 2 * x_step_large, bridge_length), mouse_pos_world[0], mouse_pos_world[1],True,10*wall_thickness])
-            warn("that's illegal")
-        if key == glfw.KEY_H:
-            walls.append([x, min(x + 2 * x_step_large, bridge_length), mouse_pos_world[0], mouse_pos_world[1],False,10*wall_thickness])
+        if key == glfw.KEY_V: #vetical line
+            walls.append([x, min(x + 2 * x_step_large, bridge_length), mouse_pos_world[0], mouse_pos_world[1],True,8*wall_thickness])
+            refresh_keyframes()
+        if key == glfw.KEY_H: #horizontal line
+            walls.append([x, min(x + 2 * x_step_large, bridge_length), mouse_pos_world[0], mouse_pos_world[1],False,8*wall_thickness])
+            refresh_keyframes()
+        if key == glfw.KEY_F: #add fold
+            if closest_dist_sq ** 0.5 * camera_zoom < selection_dist:
+                if closest_index[1] + 5 == len(walls[closest_index[0]]):
+                    walls[closest_index[0]].append(8*wall_thickness)
+                elif closest_index[1] == 0:
+                    walls[closest_index[0]].insert(5,-8*wall_thickness)
+                    if walls[closest_index[0]][4]: #if vertical
+                        walls[closest_index[0]][2] += 8*wall_thickness
+                    else:
+                        walls[closest_index[0]][3] += 8*wall_thickness
+                    walls[closest_index[0]][4] = not walls[closest_index[0]][4]
+                else:
+                    warn("no end highlighted")
+            else:
+                warn("no end highlighted")
+
 
 def on_mouse_scroll_event(window, x_offset: float, y_offset: float):
     global camera_zoom, camera_center, mouse_pos_world
@@ -317,7 +361,7 @@ def on_mouse_position_event(window, x, y):
         camera_center -= 2 * np.array([x - last_mouse_pos[0],last_mouse_pos[1]-y],dtype=np.float32) / (camera_zoom * window_size[0])
     # mouse drag
     elif glfw.get_mouse_button(window, glfw.MOUSE_BUTTON_LEFT):
-        if closest_dist_sq ** 0.5 * camera_zoom < 0.1:
+        if closest_dist_sq ** 0.5 * camera_zoom < selection_dist:
             dragging_point = True
 
             #runs at start of drag action
@@ -372,10 +416,11 @@ def snapping(mouse_offset, closest_pos):
     #get rectangles for snapping
     rectangles = []
     for w in range(len(walls)):
-        rects_i, _ = wall_to_rects_and_points(walls[w])
-        if w == closest_index[0]:
-            rects_i = rects_i[:max(closest_index[1]-2,0)] + rects_i[closest_index[1]+2:]
-        rectangles += rects_i
+        if active_walls[w]:
+            rects_i, _ = wall_to_rects_and_points(walls[w])
+            if w == closest_index[0]:
+                rects_i = rects_i[:max(closest_index[1]-2,0)] + rects_i[closest_index[1]+2:]
+            rectangles += rects_i
 
     snap_x, snap_y = snapping_offset(rectangles, closest_pos)
     if snap_x > 0:
@@ -399,7 +444,7 @@ def snapping(mouse_offset, closest_pos):
 def on_mouse_button_event(window, button, action, modifiers):
     global dragging_point
     if action == glfw.PRESS:
-        if ((button == glfw.MOUSE_BUTTON_LEFT) and (closest_dist_sq ** 0.5 * camera_zoom < 0.1)) and not (glfw.get_key(window, glfw.KEY_LEFT_SHIFT) or glfw.get_key(window, glfw.KEY_RIGHT_SHIFT)):
+        if ((button == glfw.MOUSE_BUTTON_LEFT) and (closest_dist_sq ** 0.5 * camera_zoom < selection_dist)) and not (glfw.get_key(window, glfw.KEY_LEFT_SHIFT) or glfw.get_key(window, glfw.KEY_RIGHT_SHIFT)):
             dragging_point = True
     elif action == glfw.RELEASE:
         if button == glfw.MOUSE_BUTTON_LEFT:
