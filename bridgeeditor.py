@@ -4,27 +4,36 @@ import math
 import glfw
 from PIL import Image, ImageDraw, ImageFont
 
-walls = [[0,50,1,1,True,-6,3,3,3,-3],[20,200,1,-10,False,-6,3,3,3,-3]] #wall format: x_start, x_end, y, z, vertical?, dist, +[dist]*n (signed dist)
+#wall format: x_start, x_end, y, z, vertical?, dist, +[dist]*n (signed dist)
+walls = [[0.0, 500.0, -17.801515579223633, 40.0, True, -62.392578125, 57.806884765625, 32.408782958984375, 29.99462890625, -30.016206741333008], [200.0, 1245.0, 10.0, -40.0, False, -60.0, 30.177001953125, 30.928483963012695, 29.822998046875, -30.928483963012695], [250.0, 700.0, -3.8416271209716797, -23.662578582763672, False, -15.229888916015625, 12.569580078125, -16.154888153076172], [250.0, 700.0, 41.27537155151367, -17.235681533813477, True, 25.98188591003418, 1.2700016498565674, -12.494548797607422], [505.0, 700.0, -17.801515579223633, -22.392578125, False, 59.0768928527832], [505.0, 700.0, 33.68335723876953, -23.662578582763672, False, 8.862016677856445, 18.64423370361328]]
+
 girders = []
 cuts = []
 
-wall_thickness = 1.27
-bridge_length = 1250
-
+#config
 snap_threshold = 0.02 #relative to zoom
 x_step_small = 5
 x_step_large = 100
 initial_zoom = 0.01
 zoom_rate = 1.2
 selection_dist = 0.1
-
+camera3d_speed_vertical = 3.
+camera3d_speed_horizontal = 3.
+camera3d_speed_slow = 50
+camera3d_speed_fast = 300
 warning_timeout = 2
+
+#bridge params
+wall_thickness = 1.27
+bridge_length = 1250 - x_step_small
 
 def init():
     ctx.enable(moderngl.BLEND)
-    global basicprog, instanceprog, uiprog, x, camera_center, camera_zoom, mouse_pos_screen, mouse_pos_world, last_mouse_pos, warnings, last_warnings
+    ctx.disable(moderngl.CULL_FACE)
+    global basicprog, instanceprog, uiprog, x, camera_center, camera_zoom, mouse_pos_screen, mouse_pos_world, last_mouse_pos, warnings, last_warnings, editmode
     global closest_dist_sq, closest_index, closest_pos, dragging_point
     global vertices_buf, circle_buf, circle_vao, rect_buf, rect_vao
+    global prog3d, brige_buf_updated, prog3d_data_buf, prog3d_index_buf, prog3d_vao, camera3d_v, camera3d_h, camera3d_pos, camera3d_forward, camera3d_up, camera3d_right, last_time
 
     basicprog = ctx.program(
         vertex_shader="""
@@ -101,6 +110,52 @@ def init():
         """,
     )
 
+    prog3d = ctx.program(
+        vertex_shader="""
+            #version 330
+
+            #define fov 1.
+            #define near 0.1
+            #define far 100000
+
+            in vec3 in_vert;
+            uniform vec3 forward;
+            uniform vec3 up;
+            uniform vec3 right;
+            uniform vec3 pos;
+            uniform float sy_sx;
+
+            void main() {
+                //https://learnopengl.com/Getting-started/Camera
+                mat4x4 lookAt = mat4x4(vec4(right.x,up.x,forward.x,0),
+                                vec4(right.y,up.y,forward.y,0),
+                                vec4(right.z,up.z,forward.z,0),
+                                vec4(-pos.x*right.x-pos.y*right.y-pos.z*right.z,-pos.x*up.x-pos.y*up.y-pos.z*up.z,-pos.x*forward.x-pos.y*forward.y-pos.z*forward.z,1));
+
+                //https://www.songho.ca/opengl/gl_projectionmatrix.html
+                //width = fov * near
+                //height = fov * near * screen_height/screen_width
+                mat4x4 project = mat4x4(vec4(1./fov, 0, 0, 0),
+                                vec4(0, 1./(sy_sx*fov), 0, 0),
+                                vec4(0, 0, -(far + near) / (far - near), -1),
+                                vec4(0, 0, -2 * far * near / (far - near), 0));
+
+                gl_Position = project * lookAt * vec4(in_vert, 1.);
+            }
+        """,
+        fragment_shader="""
+            #version 330
+
+            out vec4 f_color;
+
+            uniform vec4 col;
+
+            void main() {
+                f_color = col;
+            }
+        """,
+    )
+
     #interaction
     x = 0
     camera_center = np.array([0,0],dtype=np.float32)
@@ -123,6 +178,20 @@ def init():
 
     rect_buf = ctx.buffer(reserve=4*8)
     rect_vao = ctx.vertex_array(basicprog, rect_buf, 'in_vert')
+
+    prog3d_data_buf = ctx.buffer(reserve=36)
+    prog3d_index_buf = ctx.buffer(reserve=12)
+    prog3d_vao = ctx.vertex_array(prog3d, prog3d_data_buf, 'in_vert', index_buffer = prog3d_index_buf)
+
+    camera3d_v = 0
+    camera3d_h = 0
+    camera3d_forward, camera3d_up, camera3d_right = [0,0,-1], [0,1,0], [1,0,0]
+
+    camera3d_pos = [0, 0, -100]
+    last_time = 0
+
+    editmode = True
+    brige_buf_updated = False
 
 def cleanup_setup():
     ui_texture.release()
@@ -148,8 +217,8 @@ def setup(window):
     #ui config
     fntbig = ImageFont.truetype("./Roboto-Regular.ttf", .04*window_size[1])
     fntsmall = ImageFont.truetype("./Roboto-Regular.ttf", .02*window_size[1])
-    ui_size = (window_size[1]//2,window_size[1]//4)
-    ui_pos = (-1,0.5)
+    ui_size = (window_size[1]//1.5,window_size[1]//3)
+    ui_pos = (-1,1/3)
 
     #ui setup
     ui_texture = ctx.texture((int(ui_size[0] * screen_coord_scale[0]), int(ui_size[1] * screen_coord_scale[1])), components=4)
@@ -175,12 +244,23 @@ def resize(window, width, height):
     cleanup_setup()
     setup(window)
 
-def render():
+def render(window):
+    global bridge_buf_updated
+
     ctx.screen.clear(0.0, 0.0, 0.0, 1.0)
 
-    draw_and_calc_walls()
-    draw_and_calc_highlight()
-    draw_ui()
+    if editmode:
+        bridge_buf_updated = False
+        draw_and_calc_walls()
+        draw_and_calc_highlight()
+        draw_ui()
+    else:
+        camera_movement(window)
+        if not bridge_buf_updated:
+            write_bridge_3d()
+            bridge_buf_updated = True
+        render_bridge_3d()
+        draw_ui_3d()
 
 def draw_and_calc_walls():
     global active_walls
@@ -274,20 +354,111 @@ def draw_ui():
         #info
         d.text((.01*window_size[1], .01*window_size[1]), f"x={x}", font=fntbig, fill=(255, 255, 255, 255))
         d.text((.15*window_size[1], .018*window_size[1]), "(up/down arrows, ±shift)", font=fntsmall, fill=(255, 255, 255, 255))
-        d.text((.01*window_size[1], .06*window_size[1]), "Add Objects:\n  v: vertical wall\n  h: horizontal wall\n  g: girder\n  c: cut\nHighlighted Element:\n  d: delete element\n  f: add fold\n  ,/.±shift: move in x", font=fntsmall, fill=(255, 255, 255, 255))
+        d.text((.01*window_size[1], .06*window_size[1]), "Tab/Esc: Toggle Viewer\ns: save\nAdd Objects:\n  v: vertical wall\n  h: horizontal wall\n  g: girder\n  c: cut\nHighlighted Element:\n  d: delete element\n  f: add fold\n  ,/.±shift: move in x", font=fntsmall, fill=(255, 255, 255, 255))
 
         #keyframes
         active_frames = [50,20,600,1250,1200,1100,1205,1005,1025,956,250,670,980,50,20,600,1250,1200,1100,1205,1005,1025,956,250,670,980]
-        d.text((.21*window_size[1], .06*window_size[1]), split_text_list("keyframes: ", active_frames, 29), font=fntsmall, fill=(255, 255, 255, 255))
+        d.text((.24*window_size[1], .06*window_size[1]), split_text_list("keyframes: ", active_frames, 29), font=fntsmall, fill=(255, 255, 255, 255))
 
         #warnings
         warnings_txt = []
         for warning in warnings:
             warnings_txt.append(warning[0])
-        d.text((.01*window_size[1], .28*window_size[1]), split_text_list("",warnings_txt,80), font=fntsmall, fill=(255, 0, 0, 255))
+        d.text((.01*window_size[1], .35*window_size[1]), split_text_list("",warnings_txt,80), font=fntsmall, fill=(255, 0, 0, 255))
 
         ui_texture.write(ui.tobytes())
     ui_vao.render(moderngl.TRIANGLE_STRIP)
+
+def write_bridge_3d():
+    global prog3d_vao
+
+    rect_data = []
+    list_indicies = []
+    I = 0
+    for x in range(0,bridge_length + x_step_small, x_step_small):
+        for wall in walls:
+            if x >= wall[0] and x <= wall[1]:
+                rectangles_i, _ = wall_to_rects_and_points(wall)
+                for rect in rectangles_i:
+                    data = np.array([rect[0],rect[1],x,
+                                rect[0]+rect[2],rect[1],x,
+                                rect[0],rect[1]+rect[3],x,
+                                rect[0]+rect[2],rect[1]+rect[3],x],dtype=np.float32)
+                    rect_data.append(data)
+                    for i in [0,1,2,1,2,3]:
+                        list_indicies.append(i + I)
+                    I += 4
+
+    rect_points = np.array(rect_data).flatten()
+    indicies = np.array(list_indicies,dtype=np.uint32)
+
+    prog3d_data_buf.orphan(4 * len(rect_points))
+    prog3d_index_buf.orphan(4 * len(indicies))
+
+    prog3d_data_buf.write(rect_points)
+    prog3d_index_buf.write(indicies)
+
+    prog3d_vao.release()
+    prog3d_vao = ctx.vertex_array(prog3d, prog3d_data_buf, 'in_vert', index_buffer = prog3d_index_buf)
+
+def render_bridge_3d():
+    prog3d['forward'] = camera3d_forward
+    prog3d['up'] = camera3d_up
+    prog3d['right'] = camera3d_right
+    prog3d['pos'] = camera3d_pos
+    prog3d['sy_sx'] = window_size[1] / window_size[0]
+    prog3d['col'] = [1, 1, 1, 0.5]
+    prog3d_vao.render()
+
+def draw_ui_3d():
+    global ui_redraw
+
+    if ui_redraw:
+        ui_redraw = False
+        ui = Image.new("RGBA", (int(ui_size[0] * screen_coord_scale[0]), int(ui_size[1] * screen_coord_scale[1])), (255, 255, 255, 0))
+        d = ImageDraw.Draw(ui)
+
+        #info
+        d.text((.01*window_size[1], .01*window_size[1]), f"Controls: WASD+QE, shift to go faster, click and drag to rotate camera", font=fntsmall, fill=(255, 255, 255, 255))
+
+        ui_texture.write(ui.tobytes())
+    ui_vao.render(moderngl.TRIANGLE_STRIP)
+
+def update_camera_vectors():
+    global camera3d_forward, camera3d_up, camera3d_right
+    camera3d_forward = [math.sin(camera3d_h)*math.cos(camera3d_v),math.sin(camera3d_v),-math.cos(camera3d_v)*math.cos(camera3d_h)]
+    camera3d_up = [-math.sin(camera3d_v)*math.sin(camera3d_h),math.cos(camera3d_v),math.sin(camera3d_v)*math.cos(camera3d_h)]
+    camera3d_right = [math.cos(camera3d_h),0,math.sin(camera3d_h)]
+
+def camera_movement(window):
+    global last_time, camera3d_pos
+    cur_time = glfw.get_time()
+    dt = cur_time - last_time
+
+    if glfw.get_key(window,glfw.KEY_LEFT_SHIFT) or glfw.get_key(window,glfw.KEY_RIGHT_SHIFT):
+        speed = camera3d_speed_fast
+    else:
+        speed = camera3d_speed_slow
+
+    movement = [0,0,0]
+    if glfw.get_key(window, glfw.KEY_W):
+        movement[2] -= speed * dt
+    if glfw.get_key(window, glfw.KEY_S):
+        movement[2] += speed * dt
+    if glfw.get_key(window, glfw.KEY_D):
+        movement[0] += speed * dt
+    if glfw.get_key(window, glfw.KEY_A):
+        movement[0] -= speed * dt
+    if glfw.get_key(window, glfw.KEY_Q):
+        movement[1] -= speed * dt
+    if glfw.get_key(window, glfw.KEY_E):
+        movement[1] += speed * dt
+
+    dpos = [camera3d_forward[0] * movement[2] + camera3d_right[0] * movement[0] + camera3d_up[0] * movement[1],
+    camera3d_forward[1] * movement[2] + camera3d_right[1] * movement[0] + camera3d_up[1] * movement[1],
+    camera3d_forward[2] * movement[2] + camera3d_right[2] * movement[0] + camera3d_up[2] * movement[1]]
+    camera3d_pos = [camera3d_pos[0] + dpos[0], camera3d_pos[1] + dpos[1], camera3d_pos[2] + dpos[2]]
+    last_time = cur_time
 
 def refresh_keyframes():
     print("TODO: refresh_keyframes")
@@ -304,36 +475,54 @@ def split_text_list(initial_text,textlist,max_len):
     return cur_txt[:-2]
 
 def on_key_event(window, key, scancode, action, modifiers):
-    global ui_redraw, x
+    global ui_redraw, x, editmode, dragging_point
 
     if (action == glfw.PRESS) or (action == glfw.REPEAT):
-        if key == glfw.KEY_UP:
-            ui_redraw = True
-            if glfw.get_key(window, glfw.KEY_LEFT_SHIFT) or glfw.get_key(window, glfw.KEY_RIGHT_SHIFT):
-                x += x_step_large
-            else:
-                x += x_step_small
-        if key == glfw.KEY_DOWN:
-            ui_redraw = True
-            if glfw.get_key(window, glfw.KEY_LEFT_SHIFT) or glfw.get_key(window, glfw.KEY_RIGHT_SHIFT):
-                x -= x_step_large
-            else:
-                x -= x_step_small
-        x = min(max(x,0),bridge_length)
+        if editmode:
+            if key == glfw.KEY_UP:
+                ui_redraw = True
+                if glfw.get_key(window, glfw.KEY_LEFT_SHIFT) or glfw.get_key(window, glfw.KEY_RIGHT_SHIFT):
+                    x += x_step_large
+                else:
+                    x += x_step_small
+            if key == glfw.KEY_DOWN:
+                ui_redraw = True
+                if glfw.get_key(window, glfw.KEY_LEFT_SHIFT) or glfw.get_key(window, glfw.KEY_RIGHT_SHIFT):
+                    x -= x_step_large
+                else:
+                    x -= x_step_small
+            x = min(max(x,0),bridge_length)
 
     if action == glfw.PRESS:
-        if key == glfw.KEY_V: #vetical line
-            walls.append([x, min(x + 2 * x_step_large, bridge_length), mouse_pos_world[0], mouse_pos_world[1],True,8*wall_thickness])
-            refresh_keyframes()
-        if key == glfw.KEY_H: #horizontal line
-            walls.append([x, min(x + 2 * x_step_large, bridge_length), mouse_pos_world[0], mouse_pos_world[1],False,8*wall_thickness])
-            refresh_keyframes()
-        if key == glfw.KEY_F:
-            add_fold_control()
-        if key == glfw.KEY_COMMA:
-            push_object_control(window, -1)
-        if key == glfw.KEY_PERIOD:
-            push_object_control(window, 1)
+        if editmode:
+            if key == glfw.KEY_V: #vetical line
+                walls.append([x, min(x + 2 * x_step_large, bridge_length), mouse_pos_world[0], mouse_pos_world[1],True,8*wall_thickness])
+                refresh_keyframes()
+            if key == glfw.KEY_H: #horizontal line
+                walls.append([x, min(x + 2 * x_step_large, bridge_length), mouse_pos_world[0], mouse_pos_world[1],False,8*wall_thickness])
+                refresh_keyframes()
+            if key == glfw.KEY_F:
+                add_fold_control()
+            if key == glfw.KEY_COMMA:
+                push_object_control(window, -1)
+            if key == glfw.KEY_PERIOD:
+                push_object_control(window, 1)
+            if key == glfw.KEY_S:
+                corrected_walls = []
+                for wall in walls:
+                    cur_wall = []
+                    for i in wall:
+                        if type(i) == bool:
+                            cur_wall.append(i)
+                        else:
+                            cur_wall.append(float(i))
+                    corrected_walls.append(cur_wall)
+                print(corrected_walls)
+        if (key == glfw.KEY_ESCAPE) or (key == glfw.KEY_TAB):
+            editmode = not editmode
+            dragging_point = False
+            ui_redraw = True
+
 
 def add_fold_control():
     if closest_dist_sq ** 0.5 * camera_zoom < selection_dist:
@@ -365,43 +554,59 @@ def push_object_control(window, direction):
 
 def on_mouse_scroll_event(window, x_offset: float, y_offset: float):
     global camera_zoom, camera_center, mouse_pos_world
-    camera_zoom *= zoom_rate ** y_offset
-    camera_center = zoom_rate ** -y_offset * (camera_center - mouse_pos_world) + mouse_pos_world
-    mouse_pos_world = screen_to_world(mouse_pos_screen)
+    if editmode:
+        camera_zoom *= zoom_rate ** y_offset
+        camera_center = zoom_rate ** -y_offset * (camera_center - mouse_pos_world) + mouse_pos_world
+        mouse_pos_world = screen_to_world(mouse_pos_screen)
 
 def on_mouse_position_event(window, x, y):
     global mouse_pos_screen, mouse_pos_world, camera_center, last_mouse_pos, dragging_point, closest_pos, point_offset_from_mouse, mouse_original, wall_original
+    global camera3d_h, camera3d_v
     mouse_pos_screen = (x,y)
-    mouse_pos_world = screen_to_world(mouse_pos_screen)
 
-    #mouse pan
-    if (glfw.get_mouse_button(window, glfw.MOUSE_BUTTON_LEFT) and (glfw.get_key(window, glfw.KEY_LEFT_SHIFT) or glfw.get_key(window, glfw.KEY_RIGHT_SHIFT))) or glfw.get_mouse_button(window, glfw.MOUSE_BUTTON_MIDDLE):
-        camera_center -= 2 * np.array([x - last_mouse_pos[0],last_mouse_pos[1]-y],dtype=np.float32) / (camera_zoom * window_size[0])
-    # mouse drag
-    elif glfw.get_mouse_button(window, glfw.MOUSE_BUTTON_LEFT):
-        if closest_dist_sq ** 0.5 * camera_zoom < selection_dist:
-            dragging_point = True
+    if editmode:
+        mouse_pos_world = screen_to_world(mouse_pos_screen)
 
-            #runs at start of drag action
-            if not point_offset_from_mouse:
-                wall = walls[closest_index[0]]
-                point_offset_from_mouse = [closest_pos[0] - mouse_pos_world[0], closest_pos[1] - mouse_pos_world[1]]
-                mouse_original = mouse_pos_world.copy()
-                wall_original = wall.copy()
+        #mouse pan
+        if (glfw.get_mouse_button(window, glfw.MOUSE_BUTTON_LEFT) and (glfw.get_key(window, glfw.KEY_LEFT_SHIFT) or glfw.get_key(window, glfw.KEY_RIGHT_SHIFT))) or glfw.get_mouse_button(window, glfw.MOUSE_BUTTON_MIDDLE):
+            camera_center -= 2 * np.array([x - last_mouse_pos[0],last_mouse_pos[1]-y],dtype=np.float32) / (camera_zoom * window_size[0])
+        # mouse drag
+        elif glfw.get_mouse_button(window, glfw.MOUSE_BUTTON_LEFT):
+            if closest_dist_sq ** 0.5 * camera_zoom < selection_dist:
+                dragging_point = True
 
-            closest_pos = [point_offset_from_mouse[0] + mouse_pos_world[0], point_offset_from_mouse[1] + mouse_pos_world[1]] #just used as the visual point indicator
-            mouse_offset = [mouse_pos_world[0] - mouse_original[0], mouse_pos_world[1] - mouse_original[1]]
+                #runs at start of drag action
+                if not point_offset_from_mouse:
+                    wall = walls[closest_index[0]]
+                    point_offset_from_mouse = [closest_pos[0] - mouse_pos_world[0], closest_pos[1] - mouse_pos_world[1]]
+                    mouse_original = mouse_pos_world.copy()
+                    wall_original = wall.copy()
 
-            mouse_offset, closest_pos = snapping(mouse_offset, closest_pos)
+                closest_pos = [point_offset_from_mouse[0] + mouse_pos_world[0], point_offset_from_mouse[1] + mouse_pos_world[1]] #just used as the visual point indicator
+                mouse_offset = [mouse_pos_world[0] - mouse_original[0], mouse_pos_world[1] - mouse_original[1]]
 
-            wall = wall_original.copy()
-            wall = move_wall(wall, mouse_offset)
-            walls[closest_index[0]] = wall
+                mouse_offset, closest_pos = snapping(mouse_offset, closest_pos)
+
+                wall = wall_original.copy()
+                wall = move_wall(wall, mouse_offset)
+                walls[closest_index[0]] = wall
+        else:
+            dragging_point = False
+            point_offset_from_mouse = None
+            mouse_original = None
+            wall_original=None
     else:
-        dragging_point = False
-        point_offset_from_mouse = None
-        mouse_original = None
-        wall_original=None
+        #rotate camera
+        if glfw.get_mouse_button(window, glfw.MOUSE_BUTTON_LEFT) or glfw.get_mouse_button(window, glfw.MOUSE_BUTTON_MIDDLE):
+            speed_scale = 1./ (window_size[0]**2 + window_size[1]**2)**0.5
+            speed_horizontal = camera3d_speed_horizontal*speed_scale
+            speed_vertical = camera3d_speed_vertical*speed_scale
+
+            camera3d_v -= (mouse_pos_screen[1] - last_mouse_pos[1]) * speed_vertical
+            camera3d_h += (mouse_pos_screen[0] - last_mouse_pos[0]) * speed_horizontal
+
+            update_camera_vectors()
+
     last_mouse_pos = mouse_pos_screen
 
 def move_wall(wall, mouse_offset):
@@ -461,12 +666,13 @@ def snapping(mouse_offset, closest_pos):
 
 def on_mouse_button_event(window, button, action, modifiers):
     global dragging_point
-    if action == glfw.PRESS:
-        if ((button == glfw.MOUSE_BUTTON_LEFT) and (closest_dist_sq ** 0.5 * camera_zoom < selection_dist)) and not (glfw.get_key(window, glfw.KEY_LEFT_SHIFT) or glfw.get_key(window, glfw.KEY_RIGHT_SHIFT)):
-            dragging_point = True
-    elif action == glfw.RELEASE:
-        if button == glfw.MOUSE_BUTTON_LEFT:
-            dragging_point = False
+    if editmode:
+        if action == glfw.PRESS:
+            if ((button == glfw.MOUSE_BUTTON_LEFT) and (closest_dist_sq ** 0.5 * camera_zoom < selection_dist)) and not (glfw.get_key(window, glfw.KEY_LEFT_SHIFT) or glfw.get_key(window, glfw.KEY_RIGHT_SHIFT)):
+                dragging_point = True
+        elif action == glfw.RELEASE:
+            if button == glfw.MOUSE_BUTTON_LEFT:
+                dragging_point = False
 
 def screen_to_world(p):
     return np.array([(p[0]/window_size[0] - 0.5)*2,-(p[1]/window_size[1] - 0.5)*2],dtype=np.float32) / axis_scale / camera_zoom + camera_center
@@ -587,7 +793,7 @@ def main():
     # Loop until the user closes the window
     while not glfw.window_should_close(window):
         # Render here, e.g. using pyOpenGL
-        render()
+        render(window)
 
         # Swap front and back buffers
         glfw.swap_buffers(window)
