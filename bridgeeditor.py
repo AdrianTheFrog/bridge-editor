@@ -354,7 +354,7 @@ def draw_ui():
         #info
         d.text((.01*window_size[1], .01*window_size[1]), f"x={x}", font=fntbig, fill=(255, 255, 255, 255))
         d.text((.15*window_size[1], .018*window_size[1]), "(up/down arrows, ±shift)", font=fntsmall, fill=(255, 255, 255, 255))
-        d.text((.01*window_size[1], .06*window_size[1]), "Tab/Esc: Toggle Viewer\ns: save\nAdd Objects:\n  v: vertical wall\n  h: horizontal wall\n  g: girder\n  c: cut\nHighlighted Element:\n  d: delete element\n  f: add fold\n  ,/.±shift: move in x", font=fntsmall, fill=(255, 255, 255, 255))
+        d.text((.01*window_size[1], .06*window_size[1]), "Tab/Esc: Toggle Viewer\ns: save\nAdd Objects:\n  v: vertical wall\n  h: horizontal wall\n  g: girder\n  c: cut\nHighlighted Element:\n  d: delete element\n  f: add fold (shift: backwards)\n  ,/.: move in x (shift: faster)", font=fntsmall, fill=(255, 255, 255, 255))
 
         #keyframes
         active_frames = [50,20,600,1250,1200,1100,1205,1005,1025,956,250,670,980,50,20,600,1250,1200,1100,1205,1005,1025,956,250,670,980]
@@ -502,7 +502,7 @@ def on_key_event(window, key, scancode, action, modifiers):
                 walls.append([x, min(x + 2 * x_step_large, bridge_length), mouse_pos_world[0], mouse_pos_world[1],False,8*wall_thickness])
                 refresh_keyframes()
             if key == glfw.KEY_F:
-                add_fold_control()
+                add_fold_control(window)
             if key == glfw.KEY_D:
                 del_control()
             if key == glfw.KEY_COMMA:
@@ -547,16 +547,20 @@ def print_design_as_text():
         corrected_walls.append(cur_wall)
     print(corrected_walls)
 
-def add_fold_control():
+def add_fold_control(window):
     if closest_dist_sq ** 0.5 * camera_zoom < selection_dist:
+        if glfw.get_key(window, glfw.KEY_LEFT_SHIFT) or glfw.get_key(window, glfw.KEY_RIGHT_SHIFT):
+            direction = -1
+        else:
+            direction = 1
         if closest_index[1] + 5 == len(walls[closest_index[0]]):
-            walls[closest_index[0]].append(8*wall_thickness)
+            walls[closest_index[0]].append(direction*8*wall_thickness)
         elif closest_index[1] == 0:
-            walls[closest_index[0]].insert(5,-8*wall_thickness)
+            walls[closest_index[0]].insert(5,-8*wall_thickness*direction)
             if walls[closest_index[0]][4]: #if vertical
-                walls[closest_index[0]][2] += 8*wall_thickness
+                walls[closest_index[0]][2] += 8*wall_thickness*direction
             else:
-                walls[closest_index[0]][3] += 8*wall_thickness
+                walls[closest_index[0]][3] += 8*wall_thickness*direction
             walls[closest_index[0]][4] = not walls[closest_index[0]][4]
         else:
             warn("no end highlighted")
