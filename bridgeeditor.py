@@ -4,13 +4,17 @@ import math
 import glfw
 from PIL import Image, ImageDraw, ImageFont
 
-#wall format: x_start, x_end, y, z, vertical?, dist, +[dist]*n (signed dist)
-walls = [[0.0, 500.0, -17.801515579223633, 40.0, True, -62.392578125, 57.806884765625, 32.408782958984375, 29.99462890625, -30.016206741333008], [200.0, 1245.0, 10.0, -40.0, False, -60.0, 30.177001953125, 30.928483963012695, 29.822998046875, -30.928483963012695], [250.0, 700.0, -3.8416271209716797, -23.662578582763672, False, -15.229888916015625, 12.569580078125, -16.154888153076172], [250.0, 700.0, 41.27537155151367, -17.235681533813477, True, 25.98188591003418, 1.2700016498565674, -12.494548797607422], [505.0, 700.0, -17.801515579223633, -22.392578125, False, 59.0768928527832], [505.0, 700.0, 33.68335723876953, -23.662578582763672, False, 8.862016677856445, 18.64423370361328]]
-
-girders = []
+#wall format: x_start, x_end (not inclusive), y, z, vertical?, dist, +[dist]*n (signed dist)
+walls = [[0.0, 500.0, -17.801515579223633, 40.0, True, -62.392578125, 57.806884765625, 32.408782958984375, 29.99462890625, -30.016206741333008], [200.0, 1245.0, 10.0, -40.0, False, -60.0, 30.177001953125, 30.928483963012695, 29.822998046875, -30.928483963012695], [250.0, 700.0, -3.8416271209716797, -23.662578582763672, False, -15.229888916015625, 12.569580078125, -16.154888153076172], [250.0, 700.0, 41.27537155151367, -17.235681533813477, True, 25.98188591003418, 1.2700016498565674, -12.494548797607422], [500.0, 700.0, -17.801515579223633, -22.392578125, False, 59.0768928527832], [500.0, 700.0, 33.68335723876953, -23.662578582763672, False, 8.862016677856445, 18.64423370361328]]
+#gider format: horizontal: [True, x_start, x_end, y_start, y_end], vertical:
+girders = [[]]
 cuts = []
 
-#config
+#bridge params
+wall_thickness = 1.27
+bridge_length = 1250
+
+#editor config
 snap_threshold = 0.02 #relative to zoom
 x_step_small = 5
 x_step_large = 100
@@ -22,10 +26,6 @@ camera3d_speed_horizontal = 3.
 camera3d_speed_slow = 50
 camera3d_speed_fast = 300
 warning_timeout = 2
-
-#bridge params
-wall_thickness = 1.27
-bridge_length = 1250 - x_step_small
 
 def init():
     ctx.enable(moderngl.BLEND)
@@ -377,7 +377,7 @@ def write_bridge_3d():
     I = 0
     for x in range(0,bridge_length + x_step_small, x_step_small):
         for wall in walls:
-            if x >= wall[0] and x <= wall[1]:
+            if x >= wall[0] and x < wall[1]:
                 rectangles_i, _ = wall_to_rects_and_points(wall)
                 for rect in rectangles_i:
                     data = np.array([rect[0],rect[1],x,
@@ -629,39 +629,10 @@ def on_mouse_position_event(window, x, y):
             speed_horizontal = camera3d_speed_horizontal*speed_scale
             speed_vertical = camera3d_speed_vertical*speed_scale
 
-            camera3d_v -= (mouse_pos_screen[1] - last_mouse_pos[1]) * speed_vertical
+            camera3d_v = min(max(camera3d_v - (mouse_pos_screen[1] - last_mouse_pos[1]) * speed_vertical,-1.57079632679),1.57079632679)
             camera3d_h += (mouse_pos_screen[0] - last_mouse_pos[0]) * speed_horizontal
 
-            update_camera_vectors()
-
-    last_mouse_pos = mouse_pos_screen
-
-def move_wall(wall, mouse_offset):
-    #move to position
-    vh = (int(wall[4]) + closest_index[1]) % 2 == 0 #is it on a vertical->horizontal transition?
-    i = closest_index[1] + 5
-
-    if i >= 7:
-        wall[i - 2] += mouse_offset[int(not vh)]
-    else:
-        if vh:
-            wall[2] += mouse_offset[0]
-        else:
-            wall[3] += mouse_offset[1]
-    if i < len(wall):
-        wall[i] -= mouse_offset[int(not vh)]
-    if i >= 6:
-        wall[i - 1] += mouse_offset[int(vh)]
-    else:
-        if vh:
-            wall[3] += mouse_offset[1]
-        else:
-            wall[2] += mouse_offset[0]
-    if i < len(wall) - 1:
-        wall[i + 1] -= mouse_offset[int(vh)]
-
-    return wall
-
+            update_camera_vDDDDD
 def snapping(mouse_offset, closest_pos):
     #get rectangles for snapping
     rectangles = []
