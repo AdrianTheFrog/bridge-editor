@@ -503,6 +503,8 @@ def on_key_event(window, key, scancode, action, modifiers):
                 refresh_keyframes()
             if key == glfw.KEY_F:
                 add_fold_control()
+            if key == glfw.KEY_D:
+                del_control()
             if key == glfw.KEY_COMMA:
                 push_object_control(window, -1)
             if key == glfw.KEY_PERIOD:
@@ -513,6 +515,25 @@ def on_key_event(window, key, scancode, action, modifiers):
             editmode = not editmode
             dragging_point = False
             ui_redraw = True
+
+def del_control():
+    if closest_dist_sq ** 0.5 * camera_zoom < selection_dist:
+        if len(walls[closest_index[0]]) == 6:
+            walls.pop(closest_index[0])
+        elif closest_index[1] + 5 == len(walls[closest_index[0]]):
+            walls[closest_index[0]].pop()
+        elif closest_index[1] == 0:
+            dist = walls[closest_index[0]][5]
+            walls[closest_index[0]].pop(5)
+            if walls[closest_index[0]][4]: #if vertical
+                walls[closest_index[0]][3] += dist
+            else:
+                walls[closest_index[0]][2] += dist
+            walls[closest_index[0]][4] = not walls[closest_index[0]][4]
+        else:
+            warn("no end highlighted")
+    else:
+        warn("no end highlighted")
 
 def print_design_as_text():
     corrected_walls = []
