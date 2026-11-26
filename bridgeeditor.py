@@ -328,22 +328,40 @@ def on_key_event(window, key, scancode, action, modifiers):
         if key == glfw.KEY_H: #horizontal line
             walls.append([x, min(x + 2 * x_step_large, bridge_length), mouse_pos_world[0], mouse_pos_world[1],False,8*wall_thickness])
             refresh_keyframes()
-        if key == glfw.KEY_F: #add fold
-            if closest_dist_sq ** 0.5 * camera_zoom < selection_dist:
-                if closest_index[1] + 5 == len(walls[closest_index[0]]):
-                    walls[closest_index[0]].append(8*wall_thickness)
-                elif closest_index[1] == 0:
-                    walls[closest_index[0]].insert(5,-8*wall_thickness)
-                    if walls[closest_index[0]][4]: #if vertical
-                        walls[closest_index[0]][2] += 8*wall_thickness
-                    else:
-                        walls[closest_index[0]][3] += 8*wall_thickness
-                    walls[closest_index[0]][4] = not walls[closest_index[0]][4]
-                else:
-                    warn("no end highlighted")
-            else:
-                warn("no end highlighted")
+        if key == glfw.KEY_F:
+            add_fold_control()
+        if key == glfw.KEY_COMMA:
+            push_object_control(window, -1)
+        if key == glfw.KEY_PERIOD:
+            push_object_control(window, 1)
 
+def add_fold_control():
+    if closest_dist_sq ** 0.5 * camera_zoom < selection_dist:
+        if closest_index[1] + 5 == len(walls[closest_index[0]]):
+            walls[closest_index[0]].append(8*wall_thickness)
+        elif closest_index[1] == 0:
+            walls[closest_index[0]].insert(5,-8*wall_thickness)
+            if walls[closest_index[0]][4]: #if vertical
+                walls[closest_index[0]][2] += 8*wall_thickness
+            else:
+                walls[closest_index[0]][3] += 8*wall_thickness
+            walls[closest_index[0]][4] = not walls[closest_index[0]][4]
+        else:
+            warn("no end highlighted")
+    else:
+        warn("no end highlighted")
+
+def push_object_control(window, direction):
+    if closest_dist_sq ** 0.5 * camera_zoom < selection_dist:
+        step_size = x_step_large if (glfw.get_key(window, glfw.KEY_LEFT_SHIFT) or glfw.get_key(window, glfw.KEY_RIGHT_SHIFT)) else x_step_small
+        if walls[closest_index[0]][0] == x:
+            walls[closest_index[0]][0] = min(max(walls[closest_index[0]][0] + step_size * direction, 0), walls[closest_index[0]][1] - x_step_small)
+        elif walls[closest_index[0]][1] == x:
+            walls[closest_index[0]][1] = min(max(walls[closest_index[0]][1] + step_size * direction, walls[closest_index[0]][0] + x_step_small), bridge_length)
+        else:
+            warn("not at start or end of object")
+    else:
+        warn("no object highlighted")
 
 def on_mouse_scroll_event(window, x_offset: float, y_offset: float):
     global camera_zoom, camera_center, mouse_pos_world
