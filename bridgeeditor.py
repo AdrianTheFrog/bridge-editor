@@ -632,7 +632,35 @@ def on_mouse_position_event(window, x, y):
             camera3d_v = min(max(camera3d_v - (mouse_pos_screen[1] - last_mouse_pos[1]) * speed_vertical,-1.57079632679),1.57079632679)
             camera3d_h += (mouse_pos_screen[0] - last_mouse_pos[0]) * speed_horizontal
 
-            update_camera_vDDDDD
+            update_camera_vectors()
+
+    last_mouse_pos = mouse_pos_screen
+
+def move_wall(wall, mouse_offset):
+    #move to position
+    vh = (int(wall[4]) + closest_index[1]) % 2 == 0 #is it on a vertical->horizontal transition?
+    i = closest_index[1] + 5
+
+    if i >= 7:
+        wall[i - 2] += mouse_offset[int(not vh)]
+    else:
+        if vh:
+            wall[2] += mouse_offset[0]
+        else:
+            wall[3] += mouse_offset[1]
+    if i < len(wall):
+        wall[i] -= mouse_offset[int(not vh)]
+    if i >= 6:
+        wall[i - 1] += mouse_offset[int(vh)]
+    else:
+        if vh:
+            wall[3] += mouse_offset[1]
+        else:
+            wall[2] += mouse_offset[0]
+    if i < len(wall) - 1:
+        wall[i + 1] -= mouse_offset[int(vh)]
+
+    return wall
 def snapping(mouse_offset, closest_pos):
     #get rectangles for snapping
     rectangles = []
