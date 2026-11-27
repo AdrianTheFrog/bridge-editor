@@ -6,9 +6,14 @@ from PIL import Image, ImageDraw, ImageFont
 
 #wall format: x_start, x_end (not inclusive), y, z, vertical?, dist, +[dist]*n (signed dist)
 walls = [[0.0, 500.0, -17.801515579223633, 40.0, True, -62.392578125, 57.806884765625, 32.408782958984375, 29.99462890625, -30.016206741333008], [200.0, 1245.0, 10.0, -40.0, False, -60.0, 30.177001953125, 30.928483963012695, 29.822998046875, -30.928483963012695], [250.0, 700.0, -3.8416271209716797, -23.662578582763672, False, -15.229888916015625, 12.569580078125, -16.154888153076172], [250.0, 700.0, 41.27537155151367, -17.235681533813477, True, 25.98188591003418, 1.2700016498565674, -12.494548797607422], [500.0, 700.0, -17.801515579223633, -22.392578125, False, 59.0768928527832], [500.0, 700.0, 33.68335723876953, -23.662578582763672, False, 8.862016677856445, 18.64423370361328]]
-#gider format: horizontal: [True, x_start, x_end, y_start, y_end], vertical:
-girders = [[]]
+#note: maybe should add support for glue between diaphrams?
+#diaphram format: x, y, z, vertical?, dist, +[dist]*n (signed dist)
+diaphrams = [[0, -2.7568092346191406, 40.525325775146484, True, -41.197933197021484, 15.562470436096191, 23.848600387573242, 14.116134643554688, 17.349332809448242]]
+#join format: [wall index, diaphram index, diaphram point index 1, wall point index 1, diaphram point index 2, wall point index 2]
+wall_diaphram_joins = []
 cuts = []
+#glue format: y, z, vertical?, wall 1 index, wall 2 index
+glue = []
 
 #bridge params
 wall_thickness = 1.27
@@ -31,7 +36,7 @@ def init():
     ctx.enable(moderngl.BLEND)
     ctx.disable(moderngl.CULL_FACE)
     global basicprog, instanceprog, uiprog, x, camera_center, camera_zoom, mouse_pos_screen, mouse_pos_world, last_mouse_pos, warnings, last_warnings, editmode
-    global closest_dist_sq, closest_index, closest_pos, dragging_point
+    global closest_dist_sq, closest_index, closest_pos, closest_type, dragging_point
     global vertices_buf, circle_buf, circle_vao, rect_buf, rect_vao
     global prog3d, brige_buf_updated, prog3d_data_buf, prog3d_index_buf, prog3d_vao, camera3d_v, camera3d_h, camera3d_pos, camera3d_forward, camera3d_up, camera3d_right, last_time
 
@@ -167,6 +172,7 @@ def init():
     closest_dist_sq = float('inf')
     closest_index = [0,0] #rectangle, point
     closest_pos = [0,0]
+    closest_type = ""
     dragging_point = False
 
     warnings = []
@@ -252,7 +258,8 @@ def render(window):
     if editmode:
         bridge_buf_updated = False
         draw_and_calc_walls()
-        draw_and_calc_highlight()
+        draw_and_calc_diaphrams()
+        draw_and_calc_selection()
         draw_ui()
     else:
         camera_movement(window)
@@ -308,22 +315,50 @@ def draw_and_calc_walls():
         vertices_buf.write(points.flatten())
         circle_vao.render(moderngl.TRIANGLE_FAN,instances=num_points)
 
-def draw_and_calc_highlight():
-    global closest_dist_sq, closest_index, closest_pos
+def draw_and_calc_diaphrams():
+    global active_diaphrams
 
+    active_diaphrams = []
+    for diaphram in diaphrams:
+        if x == diaphram[0]:
+            active_diaphrams.append(True)
+        else:
+            active_diaphrams.append(False)
+
+    #draw rectangles and collect points
+    points_l = []
+    for d in range(len(diaphrams)):
+        rectangles_i, points_l_i = diaphram_to_rects_and_points(diaphrams[d])
+        if active_diaphrams[d]:
+            basicprog['col'] = (1,1,1,0.5)
+            points_l += points_l_i
+        else: #inactive color
+            basicprog['col'] = (0.5,0.5,1,0.1)
+
+        for rect in rectangles_i:
+            data = np.array((([[rect[0],rect[1]],
+                                [rect[0]+rect[2],rect[1]],
+                                [rect[0],rect[1]+rect[3]],
+                                [rect[0]+rect[2],rect[1]+rect[3]]] - camera_center) * camera_zoom * axis_scale).flatten(),dtype=np.float32).tobytes()
+            rect_buf.write(data)
+            rect_vao.render(moderngl.TRIANGLE_STRIP)
+
+    if True in active_diaphrams:
+        #draw points
+        instanceprog['col'] = (1,1,1)
+        instanceprog['radius'] = 0.005
+        #points_l = []
+        #for rect in rectangles:
+        #    points_l += [[rect[0],rect[1]],[rect[0]+rect[2],rect[1]],[rect[0],rect[1]+rect[3]],[rect[0]+rect[2],rect[1]+rect[3]]]
+        points = (np.array(points_l,dtype=np.float32) - camera_center) * camera_zoom * axis_scale
+        num_points = points.shape[0]
+        vertices_buf.orphan(8*len(points))
+        vertices_buf.write(points.flatten())
+        circle_vao.render(moderngl.TRIANGLE_FAN,instances=num_points)
+
+def draw_and_calc_selection():
     if not dragging_point:
-        closest_dist_sq = float('inf')
-        closest_index = [0,0] #rectangle, point
-        closest_pos = [0,0]
-        for w in range(len(walls)):
-            if active_walls[w]:
-                points = wall_to_points(walls[w])
-                for i in range(len(points)):
-                    dist_sq = (mouse_pos_world[0] - points[i][0])**2 + (mouse_pos_world[1] - points[i][1])**2
-                    if dist_sq < closest_dist_sq:
-                        closest_dist_sq = dist_sq
-                        closest_index = [w, i]
-                        closest_pos = points[i]
+        calc_selection()
     if closest_dist_sq ** 0.5 * camera_zoom < selection_dist:
         if not dragging_point:
             instanceprog['col'] = (1,0.3,0.1)
@@ -335,6 +370,38 @@ def draw_and_calc_highlight():
         vertices_buf.orphan(8)
         vertices_buf.write(points)
         circle_vao.render(moderngl.TRIANGLE_FAN,instances=1)
+
+def calc_selection():
+    global closest_dist_sq, closest_index, closest_pos, closest_type
+
+    closest_dist_sq = float('inf')
+    closest_index = [0,0] #rectangle, point
+    closest_pos = [0,0]
+    closest_type = ""
+
+    # walls
+    for w in range(len(walls)):
+        if active_walls[w]:
+            points = wall_to_points(walls[w])
+            for i in range(len(points)):
+                dist_sq = (mouse_pos_world[0] - points[i][0])**2 + (mouse_pos_world[1] - points[i][1])**2
+                if dist_sq < closest_dist_sq:
+                    closest_dist_sq = dist_sq
+                    closest_index = [w, i]
+                    closest_pos = points[i]
+                    closest_type = "wall"
+
+    # diaphrams
+    for w in range(len(diaphrams)):
+        if active_diaphrams[w]:
+            points = diaphram_to_points(diaphrams[w])
+            for i in range(len(points)):
+                dist_sq = (mouse_pos_world[0] - points[i][0])**2 + (mouse_pos_world[1] - points[i][1])**2
+                if dist_sq < closest_dist_sq:
+                    closest_dist_sq = dist_sq
+                    closest_index = [w, i]
+                    closest_pos = points[i]
+                    closest_type = "diaphram"
 
 def draw_ui():
     global ui_redraw, last_warnings
@@ -354,7 +421,7 @@ def draw_ui():
         #info
         d.text((.01*window_size[1], .01*window_size[1]), f"x={x}", font=fntbig, fill=(255, 255, 255, 255))
         d.text((.15*window_size[1], .018*window_size[1]), "(up/down arrows, ±shift)", font=fntsmall, fill=(255, 255, 255, 255))
-        d.text((.01*window_size[1], .06*window_size[1]), "Tab/Esc: Toggle Viewer\ns: save\nAdd Objects:\n  v: vertical wall\n  h: horizontal wall\n  g: girder\n  c: cut\nHighlighted Element:\n  d: delete element\n  f: add fold (shift: backwards)\n  ,/.: move in x (shift: faster)", font=fntsmall, fill=(255, 255, 255, 255))
+        d.text((.01*window_size[1], .06*window_size[1]), "Tab/Esc: Toggle Viewer\ns: save\nAdd Objects:\n  v: vertical wall\n  h: horizontal wall\n  g: diaphram\n  c: cut\nHighlighted Element:\n  d: delete element\n  f: add fold (shift: backwards)\n  ,/.: move in x (shift: faster)", font=fntsmall, fill=(255, 255, 255, 255))
 
         #keyframes
         active_frames = [50,20,600,1250,1200,1100,1205,1005,1025,956,250,670,980,50,20,600,1250,1200,1100,1205,1005,1025,956,250,670,980]
@@ -388,6 +455,18 @@ def write_bridge_3d():
                     for i in [0,1,2,1,2,3]:
                         list_indicies.append(i + I)
                     I += 4
+
+    for diaphram in diaphrams:
+        rectangles_i, _ = diaphram_to_rects_and_points(diaphram)
+        for rect in rectangles_i:
+            data = np.array([rect[0],rect[1],diaphram[0],
+                        rect[0]+rect[2],rect[1],diaphram[0],
+                        rect[0],rect[1]+rect[3],diaphram[0],
+                        rect[0]+rect[2],rect[1]+rect[3],diaphram[0]],dtype=np.float32)
+            rect_data.append(data)
+            for i in [0,1,2,1,2,3]:
+                list_indicies.append(i + I)
+            I += 4
 
     rect_points = np.array(rect_data).flatten()
     indicies = np.array(list_indicies,dtype=np.uint32)
@@ -545,7 +624,7 @@ def print_design_as_text():
             else:
                 cur_wall.append(float(i))
         corrected_walls.append(cur_wall)
-    print(corrected_walls)
+    print(f"walls = {corrected_walls}")
 
 def add_fold_control(window):
     if closest_dist_sq ** 0.5 * camera_zoom < selection_dist:
@@ -587,7 +666,7 @@ def on_mouse_scroll_event(window, x_offset: float, y_offset: float):
         mouse_pos_world = screen_to_world(mouse_pos_screen)
 
 def on_mouse_position_event(window, x, y):
-    global mouse_pos_screen, mouse_pos_world, camera_center, last_mouse_pos, dragging_point, closest_pos, point_offset_from_mouse, mouse_original, wall_original
+    global mouse_pos_screen, mouse_pos_world, camera_center, last_mouse_pos, dragging_point, closest_pos, point_offset_from_mouse, mouse_original, object_original
     global camera3d_h, camera3d_v
     mouse_pos_screen = (x,y)
 
@@ -604,24 +683,31 @@ def on_mouse_position_event(window, x, y):
 
                 #runs at start of drag action
                 if not point_offset_from_mouse:
-                    wall = walls[closest_index[0]]
+                    if closest_type == "wall":
+                        obj = walls[closest_index[0]]
+                    else:
+                        obj = diaphrams[closest_index[0]]
                     point_offset_from_mouse = [closest_pos[0] - mouse_pos_world[0], closest_pos[1] - mouse_pos_world[1]]
                     mouse_original = mouse_pos_world.copy()
-                    wall_original = wall.copy()
+                    object_original = obj.copy()
 
                 closest_pos = [point_offset_from_mouse[0] + mouse_pos_world[0], point_offset_from_mouse[1] + mouse_pos_world[1]] #just used as the visual point indicator
                 mouse_offset = [mouse_pos_world[0] - mouse_original[0], mouse_pos_world[1] - mouse_original[1]]
 
-                mouse_offset, closest_pos = snapping(mouse_offset, closest_pos)
+                mouse_offset, closest_pos = snapping(mouse_offset, closest_pos, closest_type)
 
-                wall = wall_original.copy()
-                wall = move_wall(wall, mouse_offset)
-                walls[closest_index[0]] = wall
+                obj = object_original.copy()
+                if closest_type == "wall":
+                    obj = move_wall(obj, mouse_offset)
+                    walls[closest_index[0]] = obj
+                else:
+                    #obj = move_diaphram(obj, mouse_offset)
+                    diaphrams[closest_index[0]] = obj
         else:
             dragging_point = False
             point_offset_from_mouse = None
             mouse_original = None
-            wall_original=None
+            object_original=None
     else:
         #rotate camera
         if glfw.get_mouse_button(window, glfw.MOUSE_BUTTON_LEFT) or glfw.get_mouse_button(window, glfw.MOUSE_BUTTON_MIDDLE):
@@ -661,7 +747,7 @@ def move_wall(wall, mouse_offset):
         wall[i + 1] -= mouse_offset[int(vh)]
 
     return wall
-def snapping(mouse_offset, closest_pos):
+def snapping(mouse_offset, closest_pos, object_type):
     #get rectangles for snapping
     rectangles = []
     for w in range(len(walls)):
@@ -670,16 +756,22 @@ def snapping(mouse_offset, closest_pos):
             if w == closest_index[0]:
                 rects_i = rects_i[:max(closest_index[1]-2,0)] + rects_i[closest_index[1]+2:]
             rectangles += rects_i
+    for d in range(len(diaphrams)):
+        if diaphrams[d][0] == x:
+            rects_i, _ = diaphram_to_rects_and_points(diaphrams[d])
+            rectangles += rects_i
 
     snap_x, snap_y = snapping_offset(rectangles, closest_pos)
-    if snap_x > 0:
-        snap_x -= wall_thickness*0.5
-    else:
-        snap_x += wall_thickness*0.5
-    if snap_y > 0:
-        snap_y -= wall_thickness*0.5
-    else:
-        snap_y += wall_thickness*0.5
+
+    if object_type == "wall":
+        if snap_x > 0:
+            snap_x -= wall_thickness*0.5
+        else:
+            snap_x += wall_thickness*0.5
+        if snap_y > 0:
+            snap_y -= wall_thickness*0.5
+        else:
+            snap_y += wall_thickness*0.5
 
     if abs(snap_x) < snap_threshold/camera_zoom:
         mouse_offset[0] -= snap_x
@@ -787,6 +879,56 @@ def wall_to_points(wall):
         vertical = not vertical
     points.append([y,z])
     return points
+
+def diaphram_to_points(diaphram):
+    points = []
+    x, y, z, vertical = diaphram[0:4]
+    for i in range(4, len(diaphram)):
+        points.append([y,z])
+        if vertical:
+            z += diaphram[i]
+        else:
+            y += diaphram[i]
+        vertical = not vertical
+    points.append([y,z])
+    return points
+
+def diaphram_to_rects_and_points(diaphram):
+    points = []
+    rects = []
+    x, y, z, vertical = diaphram[0:4]
+    for i in range(4, len(diaphram)):
+        points.append([y,z])
+        if vertical:
+            z += diaphram[i]
+        else:
+            y += diaphram[i]
+        vertical = not vertical
+    points.append([y,z])
+    lines = points_to_lines(points)
+    z_coords = []
+    for p in points:
+        if not (p[1] in z_coords):
+            z_coords.append(p[1])
+    z_coords.sort()
+    for i in range(len(z_coords) - 1):
+        new = False
+        start = 0
+        for line in lines:
+            if line[0]:
+                if line[2] <= z_coords[i] and line[4] > z_coords[i]:
+                    new = not new
+                    if new:
+                        start = line[1]
+                    else:
+                        rects.append([start, z_coords[i], line[1] - start, z_coords[i + 1] - z_coords[i]])
+    return rects, points
+
+def points_to_lines(points): #line format: vertical?, y_lower, z_lower, y_higher, z_higher
+    lines = []
+    for i in range(len(points)-1):
+        lines.append([points[i][0] == points[i+1][0],min(points[i][0],points[i+1][0]),min(points[i][1],points[i+1][1]),max(points[i][0],points[i+1][0]),max(points[i][1],points[i+1][1])])
+    return lines
 
 def warn(message):
     warnings.append([message, glfw.get_time()])
