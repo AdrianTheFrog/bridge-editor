@@ -8,7 +8,7 @@ from PIL import Image, ImageDraw, ImageFont
 walls = [[0.0, 500.0, -17.801515579223633, 40.0, True, -62.392578125, 57.806884765625, 32.408782958984375, 29.99462890625, -30.016206741333008], [200.0, 1245.0, 10.0, -40.0, False, -60.0, 30.177001953125, 30.928483963012695, 29.822998046875, -30.928483963012695], [250.0, 700.0, -3.8416271209716797, -23.662578582763672, False, -15.229888916015625, 12.569580078125, -16.154888153076172], [250.0, 700.0, 41.27537155151367, -17.235681533813477, True, 25.98188591003418, 1.2700016498565674, -12.494548797607422], [500.0, 700.0, -17.801515579223633, -22.392578125, False, 59.0768928527832], [500.0, 700.0, 33.68335723876953, -23.662578582763672, False, 8.862016677856445, 18.64423370361328]]
 #note: maybe should add support for glue between diaphrams?
 #diaphram format: x, y, z, vertical?, dist, +[dist]*n (signed dist)
-diaphrams = [[0, -2.7568092346191406, 40.525325775146484, True, -41.197933197021484, 15.562470436096191, 23.848600387573242, 14.116134643554688, 17.349332809448242]]
+diaphrams = [[0, -2.7568092346191406, 40.525325775146484, False, -41.197933197021484, 15.562470436096191, 23.848600387573242, 14.116134643554688, 17.349332809448242]]
 #join format: [wall index, diaphram index, diaphram point index 1, wall point index 1, diaphram point index 2, wall point index 2]
 wall_diaphram_joins = []
 cuts = []
@@ -701,7 +701,7 @@ def on_mouse_position_event(window, x, y):
                     obj = move_wall(obj, mouse_offset)
                     walls[closest_index[0]] = obj
                 else:
-                    #obj = move_diaphram(obj, mouse_offset)
+                    obj = move_diaphram(obj, mouse_offset)
                     diaphrams[closest_index[0]] = obj
         else:
             dragging_point = False
@@ -747,6 +747,43 @@ def move_wall(wall, mouse_offset):
         wall[i + 1] -= mouse_offset[int(vh)]
 
     return wall
+
+def move_diaphram(diaphram, mouse_offset):
+    #move to position
+    vh = (int(diaphram[3]) + closest_index[1]) % 2 == 0 #is it on a vertical->horizontal transition?
+    i = closest_index[1] + 4
+    print(i, len(diaphram))
+
+    if i >= 6:
+        diaphram[i - 2] += mouse_offset[int(not vh)]
+    else:
+        if vh:
+            diaphram[1] += mouse_offset[0]
+        else:
+            diaphram[2] += mouse_offset[1]
+    if i < len(diaphram):
+        diaphram[i] -= mouse_offset[int(not vh)]
+    if i >= 5:
+        diaphram[i - 1] += mouse_offset[int(vh)]
+    else:
+        if vh:
+            diaphram[2] += mouse_offset[1]
+            diaphram[-1] += mouse_offset[0]
+        else:
+            diaphram[1] += mouse_offset[0]
+            diaphram[-1] += mouse_offset[1]
+    if i < len(diaphram) - 1:
+        diaphram[i + 1] -= mouse_offset[int(vh)]
+    if i == len(diaphram):
+        if vh:
+            diaphram[2] += mouse_offset[1]
+            diaphram[4] -= mouse_offset[1]
+        else:
+            diaphram[1] += mouse_offset[0]
+            diaphram[4] -= mouse_offset[0]
+
+    return diaphram
+
 def snapping(mouse_offset, closest_pos, object_type):
     #get rectangles for snapping
     rectangles = []
@@ -757,7 +794,7 @@ def snapping(mouse_offset, closest_pos, object_type):
                 rects_i = rects_i[:max(closest_index[1]-2,0)] + rects_i[closest_index[1]+2:]
             rectangles += rects_i
     for d in range(len(diaphrams)):
-        if diaphrams[d][0] == x:
+        if diaphrams[d][0] == x and closest_index[0] != d:
             rects_i, _ = diaphram_to_rects_and_points(diaphrams[d])
             rectangles += rects_i
 
@@ -905,23 +942,30 @@ def diaphram_to_rects_and_points(diaphram):
             y += diaphram[i]
         vertical = not vertical
     points.append([y,z])
-    lines = points_to_lines(points)
+    lines = points_to_lines(points + [points[0]])
+    active_lines = []
+    for line in lines:
+        if line[0]:
+            active_lines.append(line)
+    active_lines.sort(key=lambda l: l[1])
     z_coords = []
     for p in points:
         if not (p[1] in z_coords):
             z_coords.append(p[1])
     z_coords.sort()
+    print(z_coords)
+    print(active_lines)
     for i in range(len(z_coords) - 1):
         new = False
         start = 0
-        for line in lines:
-            if line[0]:
-                if line[2] <= z_coords[i] and line[4] > z_coords[i]:
-                    new = not new
-                    if new:
-                        start = line[1]
-                    else:
-                        rects.append([start, z_coords[i], line[1] - start, z_coords[i + 1] - z_coords[i]])
+        for line in active_lines:
+            if line[2] <= z_coords[i] and line[4] > z_coords[i]:
+                print("hi")
+                new = not new
+                if new:
+                    start = line[1]
+                else:
+                    rects.append([start, z_coords[i], line[1] - start, z_coords[i + 1] - z_coords[i]])
     return rects, points
 
 def points_to_lines(points): #line format: vertical?, y_lower, z_lower, y_higher, z_higher
