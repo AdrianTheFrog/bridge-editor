@@ -12,14 +12,14 @@ diaphragms = [[0.0, -17.166515350341797, 32.738494873046875, -54.496070861816406
 #join format: [wall index, diaphragm index, diaphragm point index 1, wall point index 1, diaphragm point index 2, wall point index 2]
 wall_diaphragm_joins = []
 cuts = []
-#glue format: y, z, vertical?, wall 1 index, wall 2 index
-glue = []
 
 #bridge params
 wall_thickness = 1.27
 bridge_length = 1250
 
 #editor config
+glue_threshold = 0.1
+glue_render_thickness = 0.1
 snap_threshold = 0.02 #relative to zoom
 x_step_small = 5
 x_step_large = 100
@@ -259,6 +259,7 @@ def render(window):
         bridge_buf_updated = False
         draw_and_calc_walls()
         draw_and_calc_diaphragms()
+        draw_and_calc_glue()
         draw_and_calc_selection()
         draw_ui()
     else:
@@ -356,6 +357,24 @@ def draw_and_calc_diaphragms():
         vertices_buf.write(points.flatten())
         circle_vao.render(moderngl.TRIANGLE_FAN,instances=num_points)
 
+def draw_and_calc_glue():
+    calc_glue(active_walls, x)
+
+    #glue format: y, z, vertical?, dist, wall 1 id, wall 2 id, line 1 index, line 2 index
+    for gl in glue:
+        basicprog['col'] = (0.1,0.2,1,0.6)
+        axis = int(gl[2])
+        points = [[gl[axis],gl[1-axis] - glue_render_thickness],
+                            [gl[axis]+gl[3],gl[1-axis] - glue_render_thickness],
+                            [gl[axis],gl[1-axis] + glue_render_thickness],
+                            [gl[axis]+gl[3],gl[1-axis] + glue_render_thickness]]
+        if gl[2]:
+            points = np.flip(points, axis=1)
+
+        data = np.array(((points - camera_center) * camera_zoom * axis_scale).flatten(),dtype=np.float32).tobytes()
+        rect_buf.write(data)
+        rect_vao.render(moderngl.TRIANGLE_STRIP)
+
 def draw_and_calc_selection():
     if not dragging_point:
         calc_selection()
@@ -421,7 +440,7 @@ def draw_ui():
         #info
         d.text((.01*window_size[1], .01*window_size[1]), f"x={x}", font=fntbig, fill=(255, 255, 255, 255))
         d.text((.15*window_size[1], .018*window_size[1]), "(up/down arrows, ±shift)", font=fntsmall, fill=(255, 255, 255, 255))
-        d.text((.01*window_size[1], .06*window_size[1]), "Tab/Esc: Toggle Viewer\ns: save\nAdd Objects:\n  v: vertical wall\n  h: horizontal wall\n  d: diaphragm\n  c: cut\nHighlighted Element:\n  x: delete element\n  f: add fold (shift: backwards)\n  ,/.: move in x (shift: faster)", font=fntsmall, fill=(255, 255, 255, 255))
+        d.text((.01*window_size[1], .06*window_size[1]), "Tab/Esc: Toggle Viewer\ns: save\nAdd Objects:\n  v: vertical wall\n  h: horizontal wall\n  d: diaphragm\n  c: cut\nHighlighted Element:\n  x: delete element\n  f: add fold (shift: backwards)\n  j: join wall edge to diaphragm edge\n  ,/.: move in x (shift: faster)", font=fntsmall, fill=(255, 255, 255, 255))
 
         #keyframes
         active_frames = [50,20,600,1250,1200,1100,1205,1005,1025,956,250,670,980,50,20,600,1250,1200,1100,1205,1005,1025,956,250,670,980]
@@ -431,7 +450,7 @@ def draw_ui():
         warnings_txt = []
         for warning in warnings:
             warnings_txt.append(warning[0])
-        d.text((.01*window_size[1], .35*window_size[1]), split_text_list("",warnings_txt,80), font=fntsmall, fill=(255, 0, 0, 255))
+        d.text((.01*window_size[1], .36*window_size[1]), split_text_list("",warnings_txt,80), font=fntsmall, fill=(255, 0, 0, 255))
 
         ui_texture.write(ui.tobytes())
     ui_vao.render(moderngl.TRIANGLE_STRIP)
@@ -443,8 +462,10 @@ def write_bridge_3d():
     list_indicies = []
     I = 0
     for x in range(0,bridge_length + x_step_small, x_step_small):
+        active_walls = []
         for wall in walls:
             if x >= wall[0] and x < wall[1]:
+                active_walls.append(True)
                 rectangles_i, _ = wall_to_rects_and_points(wall)
                 for rect in rectangles_i:
                     data = np.array([rect[0],rect[1],x,
@@ -455,6 +476,22 @@ def write_bridge_3d():
                     for i in [0,1,2,1,2,3]:
                         list_indicies.append(i + I)
                     I += 4
+            else:
+                active_walls.append(False)
+
+        calc_glue(active_walls, x)
+        for gl in glue:
+            axis = int(gl[2])
+            points = np.array([[gl[axis],gl[1-axis] - glue_render_thickness, x],
+                                [gl[axis]+gl[3],gl[1-axis] - glue_render_thickness, x],
+                                [gl[axis],gl[1-axis] + glue_render_thickness, x],
+                                [gl[axis]+gl[3],gl[1-axis] + glue_render_thickness, x]],dtype=np.float32)
+            if gl[2]:
+                points = np.concat((points[:,1,np.newaxis],points[:,0,np.newaxis],points[:,2,np.newaxis]),axis=1)
+            rect_data.append(points.flatten())
+            for i in [0,1,2,1,2,3]:
+                list_indicies.append(i + I)
+            I += 4
 
     for diaphragm in diaphragms:
         rectangles_i, _ = diaphragm_to_rects_and_points(diaphragm)
@@ -1014,6 +1051,31 @@ def points_to_lines(points): #line format: vertical?, y_lower, z_lower, y_higher
     for i in range(len(points)-1):
         lines.append([points[i][0] == points[i+1][0],min(points[i][0],points[i+1][0]),min(points[i][1],points[i+1][1]),max(points[i][0],points[i+1][0]),max(points[i][1],points[i+1][1])])
     return lines
+
+#glue format: y, z, vertical?, dist, wall 1 id, wall 2 id, line 1 index, line 2 index
+def calc_glue(active_walls, x):
+    global glue
+
+    wall_lines = []
+    for i in range(len(walls)):
+        if active_walls[i]:
+            if not walls[i][1] == x: #don't show glue for walls at their ends since walls should be considered to not quite reach the ends (endpoint only for control)
+                cur_lines = points_to_lines(wall_to_points(walls[i]))
+                wall_lines += [cur_lines[l] + [i, l] for l in range(len(cur_lines))] #vertical? y_lower, z_lower, y_higher, z_higher, wall id, line number
+
+    glue = []
+    for i1 in range(len(wall_lines)):
+        for i2 in range(1+i1,len(wall_lines)):
+            if wall_lines[i1][0] == wall_lines[i2][0]: #same direction
+                axis = int(wall_lines[i1][0])
+                if abs(abs(wall_lines[i1][2-axis] - wall_lines[i2][2-axis]) - wall_thickness) < glue_threshold: #within gluing range perpendicularly
+                    max_bottom = max(wall_lines[i1][1+axis],wall_lines[i2][1+axis])
+                    min_top = min(wall_lines[i1][3+axis],wall_lines[i2][3+axis])
+                    if min_top > max_bottom:
+                        if axis == 1: #(vertical)
+                            glue.append([(wall_lines[i1][1] + wall_lines[i2][1])/2, max_bottom, True, min_top-max_bottom, wall_lines[i1][5], wall_lines[i2][5], wall_lines[i1][6], wall_lines[i2][6]])
+                        else:
+                            glue.append([max_bottom, (wall_lines[i1][2] + wall_lines[i2][2])/2, False, min_top-max_bottom, wall_lines[i1][5], wall_lines[i2][5], wall_lines[i1][6], wall_lines[i2][6]])
 
 def warn(message):
     warnings.append([message, glfw.get_time()])
