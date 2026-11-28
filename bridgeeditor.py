@@ -9,7 +9,8 @@ walls = [[0.0, 500.0, -17.801515579223633, 40.0, True, -62.392578125, 57.8068847
 #note: maybe should add support for glue between diaphragms?
 #diaphragm format: x, y, z, dist, +[dist]*n (signed dist). Always starts vertical.
 diaphragms = [[0.0, -17.166515350341797, 32.738494873046875, -54.496070861816406, 56.53688430786133, 32.408782958984375, 27.141014099121094, 8.798258781433105, -15.942497253417969]]
-#join format: [wall index, diaphragm index, diaphragm point index 1, wall point index 1, diaphragm point index 2, wall point index 2]
+#join format: [wall index, diaphragm index, wall_line_index, diaphragm_line_index, Vertical?, x, y1, z1, y2, z2]
+#location params are used to check if join moved after adding or deleting something and for rendering, they are recalculated with constraint solver
 wall_diaphragm_joins = []
 cuts = []
 
@@ -304,6 +305,7 @@ def draw_and_calc_walls():
             rect_vao.render(moderngl.TRIANGLE_STRIP)
 
     draw_and_calc_glue()
+    draw_wall_diaphragm_joins()
 
     if True in active_walls:
         #draw points
@@ -358,6 +360,22 @@ def draw_and_calc_diaphragms():
         vertices_buf.orphan(8*len(points))
         vertices_buf.write(points.flatten())
         circle_vao.render(moderngl.TRIANGLE_FAN,instances=num_points)
+
+#join format: [wall index, diaphragm index, wall_line_index, diaphragm_line_index, Vertical?, x, y1, z1, y2, z2]
+def draw_wall_diaphragm_joins():
+    for join in wall_diaphragm_joins:
+        if join[5] == x:
+            basicprog['col'] = (1,0.3,0.1,0.6)
+            axis = int(join[4])
+            points = [[join[6+axis],join[7-axis] - glue_render_thickness],
+                                [join[8+axis],join[7-axis] - glue_render_thickness],
+                                [join[6+axis],join[7-axis] + glue_render_thickness],
+                                [join[8+axis],join[7-axis] + glue_render_thickness]]
+            if axis:
+                points = np.flip(points, axis=1)
+            data = np.array(((points - camera_center) * camera_zoom * axis_scale).flatten(),dtype=np.float32).tobytes()
+            rect_buf.write(data)
+            rect_vao.render(moderngl.TRIANGLE_STRIP)
 
 def draw_and_calc_glue():
     calc_glue(active_walls, x)
@@ -638,6 +656,7 @@ def on_key_event(window, key, scancode, action, modifiers):
             if key == glfw.KEY_H: #horizontal line
                 walls.append([x, min(x + 2 * x_step_large, bridge_length), mouse_pos_world[0], mouse_pos_world[1],False,8*wall_thickness])
                 refresh_keyframes()
+                # solve_join_constraints()
             if key == glfw.KEY_D: #diaphragm
                 diaphragms.append([x, mouse_pos_world[0], mouse_pos_world[1], 8*wall_thickness, 8*wall_thickness])
                 refresh_keyframes()
@@ -651,6 +670,8 @@ def on_key_event(window, key, scancode, action, modifiers):
                 push_object_control(window, 1)
             if key == glfw.KEY_S:
                 print_design_as_text()
+            if key == glfw.KEY_J:
+                add_wall_diaphragm_join()
         if (key == glfw.KEY_ESCAPE) or (key == glfw.KEY_TAB):
             editmode = not editmode
             dragging_point = False
@@ -1146,11 +1167,35 @@ def calc_potential_joins(active_walls, x):
                         d2 = calc_line_to_point_dist(diaphragm_lines[di], mouse_pos_world)
                         min_d = min(d1, d2)
                         if min_d < closest_dist:
-                            closest_dist = min_d
-                            closest_i = [wi, di]
+                            valid = True #don't allow a diaphragm and wall to join more than once as that usually doesn't make physical sense
+                            #TODO: allow if they have the same purpendicular position?
+                            for join in wall_diaphragm_joins:
+                                if wall_lines_near[wi][5] == join[0] and  diaphragm_lines[di][5] == join[1]:
+                                    valid = False
+                            if valid:
+                                closest_dist = min_d
+                                closest_i = [wi, di]
     if not closest_i:
         return None, None
     return wall_lines_near[closest_i[0]], diaphragm_lines[closest_i[1]]
+
+#join format: [wall index, diaphragm index, wall_line_index, diaphragm_line_index, Vertical?, x, y1, z1, y2, z2]
+def add_wall_diaphragm_join():
+    wall_line, diaphragm_line = calc_potential_joins(active_walls, x)
+
+    if wall_line[0]: #vertical
+        y1 = (wall_line[1] + diaphragm_line[1])*0.5
+        z1 = max(wall_line[2], diaphragm_line[2])
+        y2 = y1
+        z2 = min(wall_line[4], diaphragm_line[4])
+    else:
+        y1 = max(wall_line[1], diaphragm_line[1])
+        z1 = (wall_line[2] + diaphragm_line[2])*0.5
+        y2 = min(wall_line[3], diaphragm_line[3])
+        z2 = z1
+
+    if wall_line:
+        wall_diaphragm_joins.append([wall_line[5], diaphragm_line[5], wall_line[6], diaphragm_line[6], wall_line[0], x, y1, z1, y2, z2])
 
 def warn(message):
     warnings.append([message, glfw.get_time()])
