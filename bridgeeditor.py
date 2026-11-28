@@ -19,7 +19,8 @@ bridge_length = 1250
 
 #editor config
 glue_threshold = 0.1
-glue_render_thickness = 0.1
+glue_render_thickness = 0.4
+line_indicator_thickness = 0.1 #relative to zoom
 snap_threshold = 0.02 #relative to zoom
 x_step_small = 5
 x_step_large = 100
@@ -259,7 +260,6 @@ def render(window):
         bridge_buf_updated = False
         draw_and_calc_walls()
         draw_and_calc_diaphragms()
-        draw_and_calc_glue()
         draw_and_calc_selection()
         draw_ui()
     else:
@@ -302,6 +302,8 @@ def draw_and_calc_walls():
                                 [rect[0]+rect[2],rect[1]+rect[3]]] - camera_center) * camera_zoom * axis_scale).flatten(),dtype=np.float32).tobytes()
             rect_buf.write(data)
             rect_vao.render(moderngl.TRIANGLE_STRIP)
+
+    draw_and_calc_glue()
 
     if True in active_walls:
         #draw points
@@ -375,9 +377,28 @@ def draw_and_calc_glue():
         rect_buf.write(data)
         rect_vao.render(moderngl.TRIANGLE_STRIP)
 
+#line format: vertical?, y_lower, z_lower, y_higher, z_higher
 def draw_and_calc_selection():
     if not dragging_point:
         calc_selection()
+        wall_line, diaphragm_line = calc_potential_joins(active_walls, x)
+        if wall_line:
+            if wall_line[0]: #show only segment with both lines
+                line = [True, (wall_line[1] + diaphragm_line[1])*0.5, max(wall_line[2], diaphragm_line[2]), (wall_line[3] + diaphragm_line[3])*0.5, min(wall_line[4], diaphragm_line[4])]
+            else:
+                line = [False, max(wall_line[1], diaphragm_line[1]), (wall_line[2] + diaphragm_line[2])*0.5, min(wall_line[3], diaphragm_line[3]), (wall_line[4] + diaphragm_line[4])*0.5]
+
+            basicprog['col'] = (1,0.3,0.1,0.4)
+            axis = int(line[0])
+            points = [[line[1+axis],line[2-axis] - glue_render_thickness],
+                                [line[3+axis],line[2-axis] - glue_render_thickness],
+                                [line[1+axis],line[2-axis] + glue_render_thickness],
+                                [line[3+axis],line[2-axis] + glue_render_thickness]]
+            if line[0]:
+                points = np.flip(points, axis=1)
+            data = np.array(((points - camera_center) * camera_zoom * axis_scale).flatten(),dtype=np.float32).tobytes()
+            rect_buf.write(data)
+            rect_vao.render(moderngl.TRIANGLE_STRIP)
     if closest_dist_sq ** 0.5 * camera_zoom < selection_dist:
         if not dragging_point:
             instanceprog['col'] = (1,0.3,0.1)
@@ -769,7 +790,7 @@ def on_mouse_position_event(window, x, y):
                 if not point_offset_from_mouse:
                     if closest_type == "wall":
                         obj = walls[closest_index[0]]
-                    else:
+                    elif closest_type == "diaphragm":
                         obj = diaphragms[closest_index[0]]
                     point_offset_from_mouse = [closest_pos[0] - mouse_pos_world[0], closest_pos[1] - mouse_pos_world[1]]
                     mouse_original = mouse_pos_world.copy()
@@ -784,7 +805,7 @@ def on_mouse_position_event(window, x, y):
                 if closest_type == "wall":
                     obj = move_wall(obj, mouse_offset)
                     walls[closest_index[0]] = obj
-                else:
+                elif closest_type == "diaphragm":
                     obj = move_diaphragm(obj, mouse_offset)
                     diaphragms[closest_index[0]] = obj
         else:
@@ -1076,6 +1097,60 @@ def calc_glue(active_walls, x):
                             glue.append([(wall_lines[i1][1] + wall_lines[i2][1])/2, max_bottom, True, min_top-max_bottom, wall_lines[i1][5], wall_lines[i2][5], wall_lines[i1][6], wall_lines[i2][6]])
                         else:
                             glue.append([max_bottom, (wall_lines[i1][2] + wall_lines[i2][2])/2, False, min_top-max_bottom, wall_lines[i1][5], wall_lines[i2][5], wall_lines[i1][6], wall_lines[i2][6]])
+
+#line format: vertical?, y_lower, z_lower, y_higher, z_higher
+def calc_line_to_point_dist(line, point):
+    if point[0] > line[1] and point[0] < line[3]: #horizontal line
+        return abs(line[2] - point[1])
+    elif point[1] > line[2] and point[1] < line[4]: #vertical line
+        return abs(line[1] - point[0])
+    else: #endpoints
+        min_dist_sq = (line[1] - point[0]) ** 2 + (line[2] - point[1]) ** 2
+        min_dist_sq = min(min_dist_sq, (line[3] - point[0]) ** 2 + (line[4] - point[1]) ** 2)
+    return min_dist_sq ** 0.5
+
+
+#join format: [wall index, diaphragm index, diaphragm point index 1, wall point index 1, diaphragm point index 2, wall point index 2]
+def calc_potential_joins(active_walls, x):
+    wall_lines = []
+    for i in range(len(walls)):
+        if active_walls[i]:
+            if walls[i][1] == x or walls[i][0] == x: #don't show glue for walls at their ends since walls should be considered to not quite reach the ends (endpoint only for control)
+                cur_lines = points_to_lines(wall_to_points(walls[i]))
+                wall_lines += [cur_lines[l] + [i, l] for l in range(len(cur_lines))] #vertical? y_lower, z_lower, y_higher, z_higher, wall id, line number
+
+    wall_lines_near = []
+    for line in wall_lines:
+        if (calc_line_to_point_dist(line,mouse_pos_world) - 0.5*wall_thickness) * camera_zoom < selection_dist:
+            wall_lines_near.append(line)
+
+    diaphragm_lines = []
+    for d in range(len(diaphragms)):
+        points = diaphragm_to_points(diaphragms[d])
+        lines = points_to_lines(points + [points[0]])
+        for l in range(len(lines)):
+            if (calc_line_to_point_dist(lines[l],mouse_pos_world) - 0.5*wall_thickness) * camera_zoom < selection_dist:
+                diaphragm_lines.append(lines[l] + [d, l])
+
+    closest_i = None
+    closest_dist = float('inf')
+    for wi in range(len(wall_lines_near)):
+        for di in range(len(diaphragm_lines)):
+            if wall_lines_near[wi][0] == diaphragm_lines[di][0]: #same direction
+                axis = int(wall_lines_near[wi][0])
+                if abs(abs(wall_lines_near[wi][2-axis] - diaphragm_lines[di][2-axis]) - 0.5 * wall_thickness) < glue_threshold:
+                    max_bottom = max(wall_lines_near[wi][1+axis],diaphragm_lines[di][1+axis])
+                    min_top = min(wall_lines_near[wi][3+axis],diaphragm_lines[di][3+axis])
+                    if min_top > max_bottom:
+                        d1 = calc_line_to_point_dist(wall_lines_near[wi], mouse_pos_world)
+                        d2 = calc_line_to_point_dist(diaphragm_lines[di], mouse_pos_world)
+                        min_d = min(d1, d2)
+                        if min_d < closest_dist:
+                            closest_dist = min_d
+                            closest_i = [wi, di]
+    if not closest_i:
+        return None, None
+    return wall_lines_near[closest_i[0]], diaphragm_lines[closest_i[1]]
 
 def warn(message):
     warnings.append([message, glfw.get_time()])
