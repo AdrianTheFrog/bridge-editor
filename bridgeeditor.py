@@ -7,8 +7,8 @@ from PIL import Image, ImageDraw, ImageFont
 #wall format: x_start, x_end (not inclusive), y, z, vertical?, dist, +[dist]*n (signed dist)
 walls = [[0.0, 500.0, -17.801515579223633, 40.0, True, -62.392578125, 57.806884765625, 32.408782958984375, 29.99462890625, -30.016206741333008], [200.0, 1245.0, 10.0, -40.0, False, -60.0, 30.177001953125, 30.928483963012695, 29.822998046875, -30.928483963012695], [250.0, 700.0, -3.8416271209716797, -23.662578582763672, False, -15.229888916015625, 12.569580078125, -16.154888153076172], [250.0, 700.0, 41.27537155151367, -17.235681533813477, True, 25.98188591003418, 1.2700016498565674, -12.494548797607422], [500.0, 700.0, -17.801515579223633, -22.392578125, False, 59.0768928527832], [500.0, 700.0, 33.68335723876953, -23.662578582763672, False, 8.862016677856445, 18.64423370361328]]
 #note: maybe should add support for glue between diaphrams?
-#diaphram format: x, y, z, vertical?, dist, +[dist]*n (signed dist)
-diaphrams = [[0, -2.7568092346191406, 40.525325775146484, False, -41.197933197021484, 15.562470436096191, 23.848600387573242, 14.116134643554688, 17.349332809448242]]
+#diaphram format: x, y, z, dist, +[dist]*n (signed dist). Always starts vertical.
+diaphrams = [[0.0, -17.166515350341797, 32.738494873046875, -54.496070861816406, 56.53688430786133, 32.408782958984375, 27.141014099121094, 8.798258781433105, -15.942497253417969]]
 #join format: [wall index, diaphram index, diaphram point index 1, wall point index 1, diaphram point index 2, wall point index 2]
 wall_diaphram_joins = []
 cuts = []
@@ -333,7 +333,7 @@ def draw_and_calc_diaphrams():
             basicprog['col'] = (1,1,1,0.5)
             points_l += points_l_i
         else: #inactive color
-            basicprog['col'] = (0.5,0.5,1,0.1)
+            basicprog['col'] = (0.5,0.5,1,0.05)
 
         for rect in rectangles_i:
             data = np.array((([[rect[0],rect[1]],
@@ -421,7 +421,7 @@ def draw_ui():
         #info
         d.text((.01*window_size[1], .01*window_size[1]), f"x={x}", font=fntbig, fill=(255, 255, 255, 255))
         d.text((.15*window_size[1], .018*window_size[1]), "(up/down arrows, ±shift)", font=fntsmall, fill=(255, 255, 255, 255))
-        d.text((.01*window_size[1], .06*window_size[1]), "Tab/Esc: Toggle Viewer\ns: save\nAdd Objects:\n  v: vertical wall\n  h: horizontal wall\n  g: diaphram\n  c: cut\nHighlighted Element:\n  d: delete element\n  f: add fold (shift: backwards)\n  ,/.: move in x (shift: faster)", font=fntsmall, fill=(255, 255, 255, 255))
+        d.text((.01*window_size[1], .06*window_size[1]), "Tab/Esc: Toggle Viewer\ns: save\nAdd Objects:\n  v: vertical wall\n  h: horizontal wall\n  d: diaphram\n  c: cut\nHighlighted Element:\n  x: delete element\n  f: add fold (shift: backwards)\n  ,/.: move in x (shift: faster)", font=fntsmall, fill=(255, 255, 255, 255))
 
         #keyframes
         active_frames = [50,20,600,1250,1200,1100,1205,1005,1025,956,250,670,980,50,20,600,1250,1200,1100,1205,1005,1025,956,250,670,980]
@@ -580,9 +580,12 @@ def on_key_event(window, key, scancode, action, modifiers):
             if key == glfw.KEY_H: #horizontal line
                 walls.append([x, min(x + 2 * x_step_large, bridge_length), mouse_pos_world[0], mouse_pos_world[1],False,8*wall_thickness])
                 refresh_keyframes()
+            if key == glfw.KEY_D: #diaphram
+                diaphrams.append([x, mouse_pos_world[0], mouse_pos_world[1], 8*wall_thickness, 8*wall_thickness])
+                refresh_keyframes()
             if key == glfw.KEY_F:
                 add_fold_control(window)
-            if key == glfw.KEY_D:
+            if key == glfw.KEY_X:
                 del_control()
             if key == glfw.KEY_COMMA:
                 push_object_control(window, -1)
@@ -597,34 +600,61 @@ def on_key_event(window, key, scancode, action, modifiers):
 
 def del_control():
     if closest_dist_sq ** 0.5 * camera_zoom < selection_dist:
-        if len(walls[closest_index[0]]) == 6:
-            walls.pop(closest_index[0])
-        elif closest_index[1] + 5 == len(walls[closest_index[0]]):
-            walls[closest_index[0]].pop()
-        elif closest_index[1] == 0:
-            dist = walls[closest_index[0]][5]
-            walls[closest_index[0]].pop(5)
-            if walls[closest_index[0]][4]: #if vertical
-                walls[closest_index[0]][3] += dist
+        if closest_type == "wall":
+            if len(walls[closest_index[0]]) == 6:
+                walls.pop(closest_index[0])
+                refresh_keyframes()
+            elif closest_index[1] + 5 == len(walls[closest_index[0]]):
+                walls[closest_index[0]].pop()
+            elif closest_index[1] == 0:
+                dist = walls[closest_index[0]][5]
+                walls[closest_index[0]].pop(5)
+                if walls[closest_index[0]][4]: #if vertical
+                    walls[closest_index[0]][3] += dist
+                else:
+                    walls[closest_index[0]][2] += dist
+                walls[closest_index[0]][4] = not walls[closest_index[0]][4]
             else:
-                walls[closest_index[0]][2] += dist
-            walls[closest_index[0]][4] = not walls[closest_index[0]][4]
-        else:
-            warn("no end highlighted")
+                warn("can only delete walls from ends")
+        elif closest_type == "diaphram":
+            if len(diaphrams[closest_index[0]]) == 5:
+                diaphrams.pop(closest_index[0])
+                refresh_keyframes()
+            else: #shift the point to be deleted two points ahead, then delete extra data
+                points = diaphram_to_points(diaphrams[closest_index[0]])
+                points += [points[0], points[1]]
+                if closest_index[1] + 2 == len(diaphrams[closest_index[0]]): #doesn't work on last point so just use second to last
+                    closest_index[1] -= 1
+                cur_point = points[closest_index[1]]
+                to_point = points[closest_index[1] + 2]
+
+                move_diaphram(diaphrams[closest_index[0]], [to_point[0] - cur_point[0], to_point[1] - cur_point[1]])
+
+                #2nd to last results in both inferred distances being zero (no zero-length distances to delete)
+                #so if you delete the last 2 distances instead those distances will then be inferred. Similar for third to last except the last distance is a zero.
+                if closest_index[1] + 4 >= len(diaphrams[closest_index[0]]):
+                    diaphrams[closest_index[0]].pop()
+                    diaphrams[closest_index[0]].pop()
+                else:
+                    diaphrams[closest_index[0]].pop(closest_index[1]+3)
+                    diaphrams[closest_index[0]].pop(closest_index[1]+3)
     else:
-        warn("no end highlighted")
+        warn("no object highlighted")
+
+def list_to_python_dtypes(l):
+    new_l = []
+    for obj in l:
+        cur_obj = []
+        for item in obj:
+            if type(item) == bool:
+                cur_obj.append(bool(item))
+            else:
+                cur_obj.append(float(item))
+        new_l.append(cur_obj)
+    return new_l
 
 def print_design_as_text():
-    corrected_walls = []
-    for wall in walls:
-        cur_wall = []
-        for i in wall:
-            if type(i) == bool:
-                cur_wall.append(i)
-            else:
-                cur_wall.append(float(i))
-        corrected_walls.append(cur_wall)
-    print(f"walls = {corrected_walls}")
+    print(f"walls = {list_to_python_dtypes(walls)}\ndiaphrams = {list_to_python_dtypes(diaphrams)}")
 
 def add_fold_control(window):
     if closest_dist_sq ** 0.5 * camera_zoom < selection_dist:
@@ -632,29 +662,46 @@ def add_fold_control(window):
             direction = -1
         else:
             direction = 1
-        if closest_index[1] + 5 == len(walls[closest_index[0]]):
-            walls[closest_index[0]].append(direction*8*wall_thickness)
-        elif closest_index[1] == 0:
-            walls[closest_index[0]].insert(5,-8*wall_thickness*direction)
-            if walls[closest_index[0]][4]: #if vertical
-                walls[closest_index[0]][2] += 8*wall_thickness*direction
+
+        if closest_type == "wall":
+            if closest_index[1] + 5 == len(walls[closest_index[0]]):
+                walls[closest_index[0]].append(direction*8*wall_thickness)
+            elif closest_index[1] == 0:
+                walls[closest_index[0]].insert(5,-8*wall_thickness*direction)
+                if walls[closest_index[0]][4]: #if vertical
+                    walls[closest_index[0]][2] += 8*wall_thickness*direction
+                else:
+                    walls[closest_index[0]][3] += 8*wall_thickness*direction
+                walls[closest_index[0]][4] = not walls[closest_index[0]][4]
             else:
-                walls[closest_index[0]][3] += 8*wall_thickness*direction
-            walls[closest_index[0]][4] = not walls[closest_index[0]][4]
-        else:
-            warn("no end highlighted")
+                warn("no end highlighted")
+        elif closest_type == "diaphram":
+            if closest_index[1]+4 < len(diaphrams[closest_index[0]]):
+                diaphrams[closest_index[0]][closest_index[1]+4] -= 6*wall_thickness*direction
+            if closest_index[1]+3 < len(diaphrams[closest_index[0]]):
+                diaphrams[closest_index[0]][closest_index[1]+3] -= 6*wall_thickness*direction
+
+            diaphrams[closest_index[0]].insert(closest_index[1]+3, 6*wall_thickness*direction)
+            diaphrams[closest_index[0]].insert(closest_index[1]+3, 6*wall_thickness*direction)
     else:
-        warn("no end highlighted")
+        warn("no object highlighted")
 
 def push_object_control(window, direction):
     if closest_dist_sq ** 0.5 * camera_zoom < selection_dist:
         step_size = x_step_large if (glfw.get_key(window, glfw.KEY_LEFT_SHIFT) or glfw.get_key(window, glfw.KEY_RIGHT_SHIFT)) else x_step_small
-        if walls[closest_index[0]][0] == x:
-            walls[closest_index[0]][0] = min(max(walls[closest_index[0]][0] + step_size * direction, 0), walls[closest_index[0]][1] - x_step_small)
-        elif walls[closest_index[0]][1] == x:
-            walls[closest_index[0]][1] = min(max(walls[closest_index[0]][1] + step_size * direction, walls[closest_index[0]][0] + x_step_small), bridge_length)
-        else:
-            warn("not at start or end of object")
+
+        if closest_type == "wall":
+            if walls[closest_index[0]][0] == x:
+                walls[closest_index[0]][0] = min(max(walls[closest_index[0]][0] + step_size * direction, 0), walls[closest_index[0]][1] - x_step_small)
+                refresh_keyframes()
+            elif walls[closest_index[0]][1] == x:
+                walls[closest_index[0]][1] = min(max(walls[closest_index[0]][1] + step_size * direction, walls[closest_index[0]][0] + x_step_small), bridge_length)
+                refresh_keyframes()
+            else:
+                warn("not at start or end of object")
+        elif closest_type == "diaphram":
+            diaphrams[closest_index[0]][0] = min(max(diaphrams[closest_index[0]][0] + step_size * direction, 0), bridge_length)
+            refresh_keyframes()
     else:
         warn("no object highlighted")
 
@@ -729,13 +776,16 @@ def move_wall(wall, mouse_offset):
 
     if i >= 7:
         wall[i - 2] += mouse_offset[int(not vh)]
+
     else:
         if vh:
             wall[2] += mouse_offset[0]
         else:
             wall[3] += mouse_offset[1]
+
     if i < len(wall):
         wall[i] -= mouse_offset[int(not vh)]
+
     if i >= 6:
         wall[i - 1] += mouse_offset[int(vh)]
     else:
@@ -743,6 +793,7 @@ def move_wall(wall, mouse_offset):
             wall[3] += mouse_offset[1]
         else:
             wall[2] += mouse_offset[0]
+
     if i < len(wall) - 1:
         wall[i + 1] -= mouse_offset[int(vh)]
 
@@ -750,37 +801,33 @@ def move_wall(wall, mouse_offset):
 
 def move_diaphram(diaphram, mouse_offset):
     #move to position
-    vh = (int(diaphram[3]) + closest_index[1]) % 2 == 0 #is it on a vertical->horizontal transition?
-    i = closest_index[1] + 4
-    print(i, len(diaphram))
+    vh = (1 + closest_index[1]) % 2 == 0 #is it on a vertical->horizontal transition?
+    i = closest_index[1] + 3
 
-    if i >= 6:
+    if i > len(diaphram):
+        diaphram[3] -= mouse_offset[1]
+
+    if i >= 5:
         diaphram[i - 2] += mouse_offset[int(not vh)]
     else:
         if vh:
             diaphram[1] += mouse_offset[0]
         else:
             diaphram[2] += mouse_offset[1]
+
     if i < len(diaphram):
         diaphram[i] -= mouse_offset[int(not vh)]
-    if i >= 5:
+
+    if i >= 4 and i <= len(diaphram):
         diaphram[i - 1] += mouse_offset[int(vh)]
     else:
         if vh:
             diaphram[2] += mouse_offset[1]
-            diaphram[-1] += mouse_offset[0]
         else:
             diaphram[1] += mouse_offset[0]
-            diaphram[-1] += mouse_offset[1]
+
     if i < len(diaphram) - 1:
         diaphram[i + 1] -= mouse_offset[int(vh)]
-    if i == len(diaphram):
-        if vh:
-            diaphram[2] += mouse_offset[1]
-            diaphram[4] -= mouse_offset[1]
-        else:
-            diaphram[1] += mouse_offset[0]
-            diaphram[4] -= mouse_offset[0]
 
     return diaphram
 
@@ -790,11 +837,11 @@ def snapping(mouse_offset, closest_pos, object_type):
     for w in range(len(walls)):
         if active_walls[w]:
             rects_i, _ = wall_to_rects_and_points(walls[w])
-            if w == closest_index[0]:
+            if w == closest_index[0] and closest_type == "wall":
                 rects_i = rects_i[:max(closest_index[1]-2,0)] + rects_i[closest_index[1]+2:]
             rectangles += rects_i
     for d in range(len(diaphrams)):
-        if diaphrams[d][0] == x and closest_index[0] != d:
+        if diaphrams[d][0] == x and not (closest_index[0] == d and closest_type == "diaphram"):
             rects_i, _ = diaphram_to_rects_and_points(diaphrams[d])
             rectangles += rects_i
 
@@ -919,8 +966,9 @@ def wall_to_points(wall):
 
 def diaphram_to_points(diaphram):
     points = []
-    x, y, z, vertical = diaphram[0:4]
-    for i in range(4, len(diaphram)):
+    x, y, z = diaphram[0:3]
+    vertical = True
+    for i in range(3, len(diaphram)):
         points.append([y,z])
         if vertical:
             z += diaphram[i]
@@ -928,20 +976,16 @@ def diaphram_to_points(diaphram):
             y += diaphram[i]
         vertical = not vertical
     points.append([y,z])
+    if vertical:
+        points.append([y, diaphram[2]])
+    else:
+        points.append([diaphram[1], z])
+
     return points
 
 def diaphram_to_rects_and_points(diaphram):
-    points = []
+    points = diaphram_to_points(diaphram)
     rects = []
-    x, y, z, vertical = diaphram[0:4]
-    for i in range(4, len(diaphram)):
-        points.append([y,z])
-        if vertical:
-            z += diaphram[i]
-        else:
-            y += diaphram[i]
-        vertical = not vertical
-    points.append([y,z])
     lines = points_to_lines(points + [points[0]])
     active_lines = []
     for line in lines:
@@ -953,14 +997,11 @@ def diaphram_to_rects_and_points(diaphram):
         if not (p[1] in z_coords):
             z_coords.append(p[1])
     z_coords.sort()
-    print(z_coords)
-    print(active_lines)
     for i in range(len(z_coords) - 1):
         new = False
         start = 0
         for line in active_lines:
             if line[2] <= z_coords[i] and line[4] > z_coords[i]:
-                print("hi")
                 new = not new
                 if new:
                     start = line[1]
