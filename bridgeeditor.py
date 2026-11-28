@@ -259,6 +259,7 @@ def render(window):
 
     if editmode:
         bridge_buf_updated = False
+        solve_constraints()
         draw_and_calc_walls()
         draw_and_calc_diaphragms()
         draw_and_calc_selection()
@@ -656,7 +657,6 @@ def on_key_event(window, key, scancode, action, modifiers):
             if key == glfw.KEY_H: #horizontal line
                 walls.append([x, min(x + 2 * x_step_large, bridge_length), mouse_pos_world[0], mouse_pos_world[1],False,8*wall_thickness])
                 refresh_keyframes()
-                # solve_join_constraints()
             if key == glfw.KEY_D: #diaphragm
                 diaphragms.append([x, mouse_pos_world[0], mouse_pos_world[1], 8*wall_thickness, 8*wall_thickness])
                 refresh_keyframes()
@@ -707,7 +707,7 @@ def del_control():
                 cur_point = points[closest_index[1]]
                 to_point = points[closest_index[1] + 2]
 
-                move_diaphragm(diaphragms[closest_index[0]], [to_point[0] - cur_point[0], to_point[1] - cur_point[1]])
+                move_diaphragm(diaphragms[closest_index[0]], [to_point[0] - cur_point[0], to_point[1] - cur_point[1]], closest_index[1])
 
                 #2nd to last results in both inferred distances being zero (no zero-length distances to delete)
                 #so if you delete the last 2 distances instead those distances will then be inferred. Similar for third to last except the last distance is a zero.
@@ -824,10 +824,10 @@ def on_mouse_position_event(window, x, y):
 
                 obj = object_original.copy()
                 if closest_type == "wall":
-                    obj = move_wall(obj, mouse_offset)
+                    obj = move_wall(obj, mouse_offset, closest_index[1])
                     walls[closest_index[0]] = obj
                 elif closest_type == "diaphragm":
-                    obj = move_diaphragm(obj, mouse_offset)
+                    obj = move_diaphragm(obj, mouse_offset, closest_index[1])
                     diaphragms[closest_index[0]] = obj
         else:
             dragging_point = False
@@ -848,10 +848,10 @@ def on_mouse_position_event(window, x, y):
 
     last_mouse_pos = mouse_pos_screen
 
-def move_wall(wall, mouse_offset):
+def move_wall(wall, mouse_offset, point_index):
     #move to position
-    vh = (int(wall[4]) + closest_index[1]) % 2 == 0 #is it on a vertical->horizontal transition?
-    i = closest_index[1] + 5
+    vh = (int(wall[4]) + point_index) % 2 == 0 #is it on a vertical->horizontal transition?
+    i = point_index + 5
 
     if i >= 7:
         wall[i - 2] += mouse_offset[int(not vh)]
@@ -878,10 +878,10 @@ def move_wall(wall, mouse_offset):
 
     return wall
 
-def move_diaphragm(diaphragm, mouse_offset):
+def move_diaphragm(diaphragm, mouse_offset, point_index):
     #move to position
-    vh = (1 + closest_index[1]) % 2 == 0 #is it on a vertical->horizontal transition?
-    i = closest_index[1] + 3
+    vh = (1 + point_index) % 2 == 0 #is it on a vertical->horizontal transition?
+    i = point_index + 3
 
     if i > len(diaphragm):
         diaphragm[3] -= mouse_offset[1]
@@ -1159,7 +1159,7 @@ def calc_potential_joins(active_walls, x):
         for di in range(len(diaphragm_lines)):
             if wall_lines_near[wi][0] == diaphragm_lines[di][0]: #same direction
                 axis = int(wall_lines_near[wi][0])
-                if abs(abs(wall_lines_near[wi][2-axis] - diaphragm_lines[di][2-axis]) - 0.5 * wall_thickness) < glue_threshold:
+                if abs(abs(wall_lines_near[wi][2-axis] - diaphragm_lines[di][2-axis]) - 0.5 * wall_thickness) < 0.5 * wall_thickness:
                     max_bottom = max(wall_lines_near[wi][1+axis],diaphragm_lines[di][1+axis])
                     min_top = min(wall_lines_near[wi][3+axis],diaphragm_lines[di][3+axis])
                     if min_top > max_bottom:
@@ -1196,6 +1196,58 @@ def add_wall_diaphragm_join():
 
     if wall_line:
         wall_diaphragm_joins.append([wall_line[5], diaphragm_line[5], wall_line[6], diaphragm_line[6], wall_line[0], x, y1, z1, y2, z2])
+
+def solve_constraints():
+    solve_join_constraints()
+
+#join format: [wall index, diaphragm index, wall_line_index, diaphragm_line_index, Vertical?, x, y1, z1, y2, z2]
+#wall format: x_start, x_end, y, z, vertical?, dist, +[dist]*n (signed dist)
+#diaphragm format: x, y, z, dist, +[dist]*n (signed dist). Always starts vertical.
+#line format: vertical?, y_lower, z_lower, y_higher, z_higher
+def solve_join_constraints(round_x = True):
+    for j in range(len(wall_diaphragm_joins)):
+        join = wall_diaphragm_joins[j]
+        wall = walls[join[0]]
+        diaphragm = diaphragms[join[1]]
+
+        #X position
+        if abs(wall[0] - join[5]) < abs(wall[1] - join[5]): #consider diaphragm joined on the closest wall edge in x (not a perfect solution but probably will be fine)
+            wall_end = False
+            join_x = (wall[0] + diaphragm[0])/2
+        else:
+            wall_end = True
+            join_x = (wall[1] + diaphragm[0])/2
+
+        if round_x == True:
+            join_x = round(join_x/x_step_small)*x_step_small
+
+        wall[int(wall_end)] = join_x
+        diaphragm[0] = join_x
+
+        #purpendicular position
+        wall_line = points_to_lines(wall_to_points(wall))[join[2]]
+        diaphragm_points = diaphragm_to_points(diaphragm)
+        diaphragm_line = points_to_lines(diaphragm_points + [diaphragm_points[0]])[join[3]]
+
+        if wall_line[0]: #vertical
+            y1 = (wall_line[1] + diaphragm_line[1])*0.5
+            z1 = max(wall_line[2], diaphragm_line[2])
+            y2 = y1
+            z2 = min(wall_line[4], diaphragm_line[4])
+
+            move_wall(wall, [y1 - wall_line[1],0],join[2])
+            move_diaphragm(diaphragm, [y1 - diaphragm_line[1],0],join[3])
+        else:
+            y1 = max(wall_line[1], diaphragm_line[1])
+            z1 = (wall_line[2] + diaphragm_line[2])*0.5
+            y2 = min(wall_line[3], diaphragm_line[3])
+            z2 = z1
+
+            move_wall(wall, [0,z1 - wall_line[2]],join[2])
+            move_diaphragm(diaphragm, [0,z1 - diaphragm_line[2]],join[3])
+
+        wall_diaphragm_joins[j] = [join[0], join[1], join[2], join[3], join[4], join_x, y1, z1, y2, z2]
+
 
 def warn(message):
     warnings.append([message, glfw.get_time()])
