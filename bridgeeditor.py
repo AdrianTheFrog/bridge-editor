@@ -35,12 +35,14 @@ camera3d_speed_fast = 300
 warning_timeout = 2
 
 def init():
-    ctx.enable(moderngl.BLEND)
-    ctx.disable(moderngl.CULL_FACE)
     global basicprog, instanceprog, uiprog, x, camera_center, camera_zoom, mouse_pos_screen, mouse_pos_world, last_mouse_pos, warnings, last_warnings, editmode
     global closest_dist_sq, closest_index, closest_pos, closest_type, dragging_point
     global vertices_buf, circle_buf, circle_vao, rect_buf, rect_vao
     global prog3d, brige_buf_updated, prog3d_data_buf, prog3d_index_buf, prog3d_vao, camera3d_v, camera3d_h, camera3d_pos, camera3d_forward, camera3d_up, camera3d_right, last_time
+    global all_glue_before
+
+    ctx.enable(moderngl.BLEND)
+    ctx.disable(moderngl.CULL_FACE)
 
     basicprog = ctx.program(
         vertex_shader="""
@@ -200,6 +202,8 @@ def init():
 
     editmode = True
     brige_buf_updated = False
+
+    all_glue_before = None
 
 def cleanup_setup():
     ui_texture.release()
@@ -1183,18 +1187,18 @@ def calc_potential_joins(active_walls, x):
 def add_wall_diaphragm_join():
     wall_line, diaphragm_line = calc_potential_joins(active_walls, x)
 
-    if wall_line[0]: #vertical
-        y1 = (wall_line[1] + diaphragm_line[1])*0.5
-        z1 = max(wall_line[2], diaphragm_line[2])
-        y2 = y1
-        z2 = min(wall_line[4], diaphragm_line[4])
-    else:
-        y1 = max(wall_line[1], diaphragm_line[1])
-        z1 = (wall_line[2] + diaphragm_line[2])*0.5
-        y2 = min(wall_line[3], diaphragm_line[3])
-        z2 = z1
-
     if wall_line:
+        if wall_line[0]: #vertical
+            y1 = (wall_line[1] + diaphragm_line[1])*0.5
+            z1 = max(wall_line[2], diaphragm_line[2])
+            y2 = y1
+            z2 = min(wall_line[4], diaphragm_line[4])
+        else:
+            y1 = max(wall_line[1], diaphragm_line[1])
+            z1 = (wall_line[2] + diaphragm_line[2])*0.5
+            y2 = min(wall_line[3], diaphragm_line[3])
+            z2 = z1
+
         wall_diaphragm_joins.append([wall_line[5], diaphragm_line[5], wall_line[6], diaphragm_line[6], wall_line[0], x, y1, z1, y2, z2])
 
 def solve_constraints():
@@ -1248,6 +1252,62 @@ def solve_join_constraints(round_x = True):
 
         wall_diaphragm_joins[j] = [join[0], join[1], join[2], join[3], join[4], join_x, y1, z1, y2, z2]
 
+#constraint for solver. does not happen in editor
+def solve_glue_constraints(): #glue format: y, z, vertical?, dist, wall 1 id, wall 2 id, line 1 index, line 2 index
+    global all_glue_before
+
+    if not all_glue_before:
+        all_glue_before = set()
+        for x in range(0,bridge_length + x_step_small, x_step_small):
+            active_walls = []
+            for wall in walls:
+                if x >= wall[0] and x < wall[1]:
+                    active_walls.append(True)
+                else:
+                    active_walls.append(False)
+            calc_glue(active_walls, x)
+            for gl in glue:
+                identifier = (gl[4], gl[5], gl[6], gl[7])
+                if not identifier in all_glue_before:
+                    all_glue_before.add(identifier)
+
+    all_correct = False
+    i = 0 #not sure if this is really neccecary but may prevent infinite loops at the cost of losing glue pieces
+    while (not all_correct) and i < 100:
+        all_correct = True
+        for gl in all_glue_before:
+            wall1 = walls[gl[0]]
+            wall2 = walls[gl[1]]
+            wall1_line = points_to_lines(wall_to_points(wall1))[gl[2]]
+            wall2_line = points_to_lines(wall_to_points(wall2))[gl[3]]
+
+            if wall1_line[0]: #vertical
+                y = (wall1_line[1] + wall2_line[1])*0.5
+                if wall1_line[1] > y: #keep lines offset by their thickness, assume they were always on the same side of eachother that they are now
+                    offset = wall_thickness*0.5
+                else:
+                    offset = -wall_thickness*0.5
+
+                if abs(wall1_line[1] - (y + offset)) > glue_threshold:
+                    all_correct = False
+
+                move_wall(wall1, [y + offset - wall1_line[1],0],gl[2])
+                move_wall(wall2, [y - offset - wall2_line[1],0],gl[3])
+            else:
+                z = (wall1_line[2] + wall2_line[2])*0.5
+
+                if wall1_line[2] > z:
+                    offset = wall_thickness*0.5
+                else:
+                    offset = -wall_thickness*0.5
+
+                if abs(wall1_line[2] - (z + offset)) > glue_threshold:
+                    all_correct = False
+
+                move_wall(wall1, [0,z + offset - wall1_line[2]],gl[2])
+                move_wall(wall2, [0,z - offset - wall2_line[2]],gl[3])
+
+            i += 1
 
 def warn(message):
     warnings.append([message, glfw.get_time()])
