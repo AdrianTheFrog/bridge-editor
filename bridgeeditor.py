@@ -4,6 +4,8 @@ import math
 import glfw
 from PIL import Image, ImageDraw, ImageFont
 
+#TODO: paper size constraint, bridge bounds constraint
+
 #wall format: x_start, x_end (not inclusive), y, z, vertical?, dist, +[dist]*n (signed dist)
 walls = [[0.0, 500.0, -17.801515579223633, 40.0, True, -62.392578125, 57.806884765625, 32.408782958984375, 29.99462890625, -30.016206741333008], [200.0, 1245.0, 10.0, -40.0, False, -60.0, 30.177001953125, 30.928483963012695, 29.822998046875, -30.928483963012695], [250.0, 700.0, -3.8416271209716797, -23.662578582763672, False, -15.229888916015625, 12.569580078125, -16.154888153076172], [250.0, 700.0, 41.27537155151367, -17.235681533813477, True, 25.98188591003418, 1.2700016498565674, -12.494548797607422], [500.0, 700.0, -17.801515579223633, -22.392578125, False, 59.0768928527832], [500.0, 700.0, 33.68335723876953, -23.662578582763672, False, 8.862016677856445, 18.64423370361328]]
 #note: maybe should add support for glue between diaphragms?
@@ -1364,6 +1366,7 @@ def solver_constraints(): #glue format: y, z, vertical?, dist, wall 1 id, wall 2
     while (not all_correct) and i < 100:
         all_correct = True
         solve_join_constraints(False, solver_diaphragm_joins, False)
+        line_intersection_constraint() #TODO: add substeps? Maybe as minimum number of loop iterations?
         all_correct = all_correct and solve_glue_constraints(all_glue_before)
 
         i += 1
@@ -1403,8 +1406,97 @@ def solve_glue_constraints(all_glue_before):
             move_wall(wall2, [0,z - offset - wall2_line[2]],gl[3])
     return all_correct
 
+def sign(x):
+    return float(x > 0) - float(x < 0)
+
+#TODO: simplify wall to rects and points by using this instead?
+def wall_to_lines_no_intersect(wall):
+    points = wall_to_points(wall)
+    vertical = not wall[4]
+    lines = points_to_lines(points[0:2])
+    for l in range(2, len(points)):
+        offset = wall_thickness * sign(wall[4+l])
+        if vertical:
+            lines += points_to_lines([[points[l-1][0], points[l-1][1] + offset], points[l]])
+        else:
+            lines += points_to_lines([[points[l-1][0] + offset, points[l-1][1]], points[l]])
+        vertical = not vertical
+
+    return lines
+
 def line_intersection_constraint():
-    pass
+    lines = []
+    for w in range(len(walls)):
+        orig_lines = wall_to_lines_no_intersect(walls[w])
+        lines += [orig_lines[l] + [w, l, walls[w][0], walls[w][1]] for l in range(len(orig_lines))] #format: Vertical? y1, z1, y2, z2, wall index, line index, x start, x end
+
+    I = 0 #tracker of index of line list outer loop would have
+    for w in range(len(walls)):
+        wall = walls[w]
+        x_start, x_end, y, z, vertical = wall[0:5]
+        for i in range(5, len(wall)):
+            dist = wall[i]
+
+            if i > 5: #skip area covered by previous line
+                offset = wall_thickness * sign(dist)
+                dist -= offset
+                if vertical:
+                    z += offset
+                else:
+                    y += offset
+
+            for l in range(I + i-4,len(lines)):
+                line = lines[l]
+                if vertical:
+                    y1 = y - wall_thickness*0.5
+                    y2 = y + wall_thickness*0.5
+                    z1 = z - 0.5*wall_thickness*sign(dist)
+                    z2 = z + dist + 0.5*wall_thickness*sign(dist)
+                    if dist < 0:
+                        z1, z2 = z2, z1
+                else:
+                    z1 = z - wall_thickness*0.5
+                    z2 = z + wall_thickness*0.5
+                    y1 = y - 0.5*wall_thickness*sign(dist)
+                    y2 = y + dist + 0.5*wall_thickness*sign(dist)
+                    if dist < 0:
+                        y1, y2 = y2, y1
+
+                line_dir = float(line[0])
+                oy1 = line[1] - wall_thickness*0.5
+                oy2 = line[3] + wall_thickness*0.5
+                oz1 = line[2] - wall_thickness*0.5
+                oz2 = line[4] + wall_thickness*0.5
+
+                x_overlap = max(min(x_end, line[8]) - max(x_start, line[7]),0)
+                y_overlap = max(min(y2, oy2) - max(y1, oy1),0)
+                z_overlap = max(min(z2, oz2) - max(z1, oz1),0)
+
+                if x_overlap > 0 and y_overlap > 0 and z_overlap > 0:
+                    #direction: vector between the centers weighted to give more prominence to axis with a shorter overlap
+                    direction = np.array([(x_start + x_end - line[7] - line[8])/x_overlap, (y1 + y2 - oy1 - oy2)/y_overlap, (z1 + z2 - oz1 - oz2)/z_overlap])
+                    move_dist = min(x_overlap/abs(direction[0]+1e-10), y_overlap/abs(direction[1]+1e-10), z_overlap/abs(direction[2]+1e-10))
+
+                    #move objects
+                    if direction[2] > 0:
+                        wall[0] += direction[0] * move_dist * 0.5
+                        walls[line[5]][1] -= direction[0] * move_dist * 0.5
+                    else:
+                        wall[1] += direction[0] * move_dist * 0.5
+                        walls[line[5]][0] -= direction[0] * move_dist * 0.5
+                    i2 = int((direction[1+int(vertical)] > 0) != (dist > 0))
+                    move_wall(wall, 0.5*direction[1:]*move_dist, i - 5 + i2)
+                    i2 = int((direction[1+int(line[0])] > 0) == (walls[line[5]][5 + line[6]] > 0))
+                    move_wall(walls[line[5]], -0.5*direction[1:]*move_dist, line[6] + i2)
+
+            #advance to next line
+            if vertical:
+                z += dist
+            else:
+                y += dist
+            vertical = not vertical
+        I += len(wall)-5
+
 
 def warn(message):
     warnings.append([message, glfw.get_time()])
