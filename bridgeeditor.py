@@ -10,7 +10,7 @@ walls = [[0.0, 500.0, -17.801515579223633, 40.0, True, -62.392578125, 57.8068847
 #diaphragm format: x, y, z, dist, +[dist]*n (signed dist). Always starts vertical.
 diaphragms = [[0.0, -17.166515350341797, 32.738494873046875, -54.496070861816406, 56.53688430786133, 32.408782958984375, 27.141014099121094, 8.798258781433105, -15.942497253417969]]
 #join format: [wall index, diaphragm index, wall_line_index, diaphragm_line_index, Vertical?, x, y1, z1, y2, z2]
-#location params are used to check if join moved after adding or deleting something and for rendering, they are recalculated with constraint solver
+#location params are used to check for rendering, they're recalculated on movement
 wall_diaphragm_joins = []
 cuts = []
 
@@ -263,7 +263,7 @@ def render(window):
 
     if editmode:
         bridge_buf_updated = False
-        solve_constraints()
+        solve_join_constraints()
         draw_and_calc_walls()
         draw_and_calc_diaphragms()
         draw_and_calc_selection()
@@ -674,6 +674,7 @@ def on_key_event(window, key, scancode, action, modifiers):
                 push_object_control(window, 1)
             if key == glfw.KEY_S:
                 print_design_as_text()
+                solver_constraints()
             if key == glfw.KEY_J:
                 add_wall_diaphragm_join()
         if (key == glfw.KEY_ESCAPE) or (key == glfw.KEY_TAB):
@@ -687,8 +688,16 @@ def del_control():
             if len(walls[closest_index[0]]) == 6:
                 walls.pop(closest_index[0])
                 refresh_keyframes()
+                #handle joins
+                for i in range(len(wall_diaphragm_joins)-1, -1, -1):
+                    if wall_diaphragm_joins[i][0] == closest_index[0]:
+                        wall_diaphragm_joins.pop(i)
             elif closest_index[1] + 5 == len(walls[closest_index[0]]):
                 walls[closest_index[0]].pop()
+                #handle joins
+                for i in range(len(wall_diaphragm_joins)-1, -1, -1):
+                    if wall_diaphragm_joins[i][0] == closest_index[0] and wall_diaphragm_joins[i][2] + 1 == closest_index[1]:
+                        wall_diaphragm_joins.pop(i)
             elif closest_index[1] == 0:
                 dist = walls[closest_index[0]][5]
                 walls[closest_index[0]].pop(5)
@@ -697,6 +706,13 @@ def del_control():
                 else:
                     walls[closest_index[0]][2] += dist
                 walls[closest_index[0]][4] = not walls[closest_index[0]][4]
+                #handle joins
+                for i in range(len(wall_diaphragm_joins)-1, -1, -1):
+                    if wall_diaphragm_joins[i][0] == closest_index[0]:
+                        if wall_diaphragm_joins[i][2] == 0:
+                            wall_diaphragm_joins.pop(i)
+                        else:
+                            wall_diaphragm_joins[i][2] -= 1
             else:
                 warn("can only delete walls from ends")
         elif closest_type == "diaphragm":
@@ -721,6 +737,11 @@ def del_control():
                 else:
                     diaphragms[closest_index[0]].pop(closest_index[1]+3)
                     diaphragms[closest_index[0]].pop(closest_index[1]+3)
+                #handle joins
+                #TODO: let them persist when possible
+                for i in range(len(wall_diaphragm_joins)-1, -1, -1):
+                    if wall_diaphragm_joins[i][1] == closest_index[0]:
+                        wall_diaphragm_joins.pop(i)
     else:
         warn("no object highlighted")
 
@@ -756,6 +777,11 @@ def add_fold_control(window):
                 else:
                     walls[closest_index[0]][3] += 8*wall_thickness*direction
                 walls[closest_index[0]][4] = not walls[closest_index[0]][4]
+
+                #handle joins
+                for i in range(len(wall_diaphragm_joins)-1, -1, -1):
+                    if wall_diaphragm_joins[i][1] == closest_index[0]:
+                        wall_diaphragm_joins[i][2] += 1
             else:
                 warn("no end highlighted")
         elif closest_type == "diaphragm":
@@ -766,6 +792,12 @@ def add_fold_control(window):
 
             diaphragms[closest_index[0]].insert(closest_index[1]+3, 6*wall_thickness*direction)
             diaphragms[closest_index[0]].insert(closest_index[1]+3, 6*wall_thickness*direction)
+
+            #handle joins
+            for i in range(len(wall_diaphragm_joins)-1, -1, -1):
+                if wall_diaphragm_joins[i][1] == closest_index[0]:
+                    if wall_diaphragm_joins[i][3] > closest_index[1]:
+                        wall_diaphragm_joins[i][3] += 2
     else:
         warn("no object highlighted")
 
@@ -1135,7 +1167,7 @@ def calc_line_to_point_dist(line, point):
     return min_dist_sq ** 0.5
 
 
-#join format: [wall index, diaphragm index, diaphragm point index 1, wall point index 1, diaphragm point index 2, wall point index 2]
+#join format: [wall index, diaphragm index, wall_line_index, diaphragm_line_index, Vertical?, x, y1, z1, y2, z2]
 def calc_potential_joins(active_walls, x):
     wall_lines = []
     for i in range(len(walls)):
@@ -1201,16 +1233,13 @@ def add_wall_diaphragm_join():
 
         wall_diaphragm_joins.append([wall_line[5], diaphragm_line[5], wall_line[6], diaphragm_line[6], wall_line[0], x, y1, z1, y2, z2])
 
-def solve_constraints():
-    solve_join_constraints()
-
 #join format: [wall index, diaphragm index, wall_line_index, diaphragm_line_index, Vertical?, x, y1, z1, y2, z2]
 #wall format: x_start, x_end, y, z, vertical?, dist, +[dist]*n (signed dist)
 #diaphragm format: x, y, z, dist, +[dist]*n (signed dist). Always starts vertical.
 #line format: vertical?, y_lower, z_lower, y_higher, z_higher
-def solve_join_constraints(round_x = True):
-    for j in range(len(wall_diaphragm_joins)):
-        join = wall_diaphragm_joins[j]
+def solve_join_constraints(round_x = True, joins = wall_diaphragm_joins):
+    for j in range(len(joins)):
+        join = joins[j]
         wall = walls[join[0]]
         diaphragm = diaphragms[join[1]]
 
@@ -1250,10 +1279,10 @@ def solve_join_constraints(round_x = True):
             move_wall(wall, [0,z1 - wall_line[2]],join[2])
             move_diaphragm(diaphragm, [0,z1 - diaphragm_line[2]],join[3])
 
-        wall_diaphragm_joins[j] = [join[0], join[1], join[2], join[3], join[4], join_x, y1, z1, y2, z2]
+        joins[j] = [join[0], join[1], join[2], join[3], join[4], join_x, y1, z1, y2, z2]
 
 #constraint for solver. does not happen in editor
-def solve_glue_constraints(): #glue format: y, z, vertical?, dist, wall 1 id, wall 2 id, line 1 index, line 2 index
+def solver_constraints(): #glue format: y, z, vertical?, dist, wall 1 id, wall 2 id, line 1 index, line 2 index
     global all_glue_before
 
     if not all_glue_before:
@@ -1275,39 +1304,45 @@ def solve_glue_constraints(): #glue format: y, z, vertical?, dist, wall 1 id, wa
     i = 0 #not sure if this is really neccecary but may prevent infinite loops at the cost of losing glue pieces
     while (not all_correct) and i < 100:
         all_correct = True
-        for gl in all_glue_before:
-            wall1 = walls[gl[0]]
-            wall2 = walls[gl[1]]
-            wall1_line = points_to_lines(wall_to_points(wall1))[gl[2]]
-            wall2_line = points_to_lines(wall_to_points(wall2))[gl[3]]
+        solve_join_constraints()
+        all_correct = all_correct and solve_glue_constraints(all_glue_before)
 
-            if wall1_line[0]: #vertical
-                y = (wall1_line[1] + wall2_line[1])*0.5
-                if wall1_line[1] > y: #keep lines offset by their thickness, assume they were always on the same side of eachother that they are now
-                    offset = wall_thickness*0.5
-                else:
-                    offset = -wall_thickness*0.5
+        i += 1
 
-                if abs(wall1_line[1] - (y + offset)) > glue_threshold:
-                    all_correct = False
+def solve_glue_constraints(all_glue_before):
+    all_correct = True
+    for gl in all_glue_before:
+        wall1 = walls[gl[0]]
+        wall2 = walls[gl[1]]
+        wall1_line = points_to_lines(wall_to_points(wall1))[gl[2]]
+        wall2_line = points_to_lines(wall_to_points(wall2))[gl[3]]
 
-                move_wall(wall1, [y + offset - wall1_line[1],0],gl[2])
-                move_wall(wall2, [y - offset - wall2_line[1],0],gl[3])
+        if wall1_line[0]: #vertical
+            y = (wall1_line[1] + wall2_line[1])*0.5
+            if wall1_line[1] > y: #keep lines offset by their thickness, assume they were always on the same side of eachother that they are now
+                offset = wall_thickness*0.5
             else:
-                z = (wall1_line[2] + wall2_line[2])*0.5
+                offset = -wall_thickness*0.5
 
-                if wall1_line[2] > z:
-                    offset = wall_thickness*0.5
-                else:
-                    offset = -wall_thickness*0.5
+            if abs(wall1_line[1] - (y + offset)) > glue_threshold:
+                all_correct = False
 
-                if abs(wall1_line[2] - (z + offset)) > glue_threshold:
-                    all_correct = False
+            move_wall(wall1, [y + offset - wall1_line[1],0],gl[2])
+            move_wall(wall2, [y - offset - wall2_line[1],0],gl[3])
+        else:
+            z = (wall1_line[2] + wall2_line[2])*0.5
 
-                move_wall(wall1, [0,z + offset - wall1_line[2]],gl[2])
-                move_wall(wall2, [0,z - offset - wall2_line[2]],gl[3])
+            if wall1_line[2] > z:
+                offset = wall_thickness*0.5
+            else:
+                offset = -wall_thickness*0.5
 
-            i += 1
+            if abs(wall1_line[2] - (z + offset)) > glue_threshold:
+                all_correct = False
+
+            move_wall(wall1, [0,z + offset - wall1_line[2]],gl[2])
+            move_wall(wall2, [0,z - offset - wall2_line[2]],gl[3])
+    return all_correct
 
 def warn(message):
     warnings.append([message, glfw.get_time()])
