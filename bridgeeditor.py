@@ -39,7 +39,7 @@ def init():
     global closest_dist_sq, closest_index, closest_pos, closest_type, dragging_point
     global vertices_buf, circle_buf, circle_vao, rect_buf, rect_vao
     global prog3d, brige_buf_updated, prog3d_data_buf, prog3d_index_buf, prog3d_vao, camera3d_v, camera3d_h, camera3d_pos, camera3d_forward, camera3d_up, camera3d_right, last_time
-    global all_glue_before
+    global all_glue_before, solver_diaphragm_joins
 
     ctx.enable(moderngl.BLEND)
     ctx.disable(moderngl.CULL_FACE)
@@ -204,6 +204,7 @@ def init():
     brige_buf_updated = False
 
     all_glue_before = None
+    solver_diaphragm_joins = None
 
 def cleanup_setup():
     ui_texture.release()
@@ -674,7 +675,6 @@ def on_key_event(window, key, scancode, action, modifiers):
                 push_object_control(window, 1)
             if key == glfw.KEY_S:
                 print_design_as_text()
-                solver_constraints()
             if key == glfw.KEY_J:
                 add_wall_diaphragm_join()
         if (key == glfw.KEY_ESCAPE) or (key == glfw.KEY_TAB):
@@ -1168,31 +1168,48 @@ def calc_line_to_point_dist(line, point):
 
 
 #join format: [wall index, diaphragm index, wall_line_index, diaphragm_line_index, Vertical?, x, y1, z1, y2, z2]
-def calc_potential_joins(active_walls, x):
+def calc_potential_joins(active_walls = None, x = None, all_lines = False):
     wall_lines = []
     for i in range(len(walls)):
-        if active_walls[i]:
-            if walls[i][1] == x or walls[i][0] == x: #don't show glue for walls at their ends since walls should be considered to not quite reach the ends (endpoint only for control)
-                cur_lines = points_to_lines(wall_to_points(walls[i]))
-                wall_lines += [cur_lines[l] + [i, l] for l in range(len(cur_lines))] #vertical? y_lower, z_lower, y_higher, z_higher, wall id, line number
+        if all_lines:
+            cur_lines = points_to_lines(wall_to_points(walls[i]))
+            wall_lines += [cur_lines[l] + [i, l] for l in range(len(cur_lines))]
+        else:
+            if active_walls[i]:
+                if walls[i][1] == x or walls[i][0] == x: #don't show glue for walls at their ends since walls should be considered to not quite reach the ends (endpoint only for control)
+                    cur_lines = points_to_lines(wall_to_points(walls[i]))
+                    wall_lines += [cur_lines[l] + [i, l] for l in range(len(cur_lines))] #vertical? y_lower, z_lower, y_higher, z_higher, wall id, line number
 
     wall_lines_near = []
-    for line in wall_lines:
-        if (calc_line_to_point_dist(line,mouse_pos_world) - 0.5*wall_thickness) * camera_zoom < selection_dist:
-            wall_lines_near.append(line)
+    if all_lines:
+        wall_lines_near = wall_lines
+    else: #discard lines too far away
+        for line in wall_lines:
+            if (calc_line_to_point_dist(line,mouse_pos_world) - 0.5*wall_thickness) * camera_zoom < selection_dist:
+                wall_lines_near.append(line)
 
     diaphragm_lines = []
     for d in range(len(diaphragms)):
+        if not all_lines and diaphragms[d][0] != x:
+            continue
         points = diaphragm_to_points(diaphragms[d])
         lines = points_to_lines(points + [points[0]])
         for l in range(len(lines)):
-            if (calc_line_to_point_dist(lines[l],mouse_pos_world) - 0.5*wall_thickness) * camera_zoom < selection_dist:
+            if all_lines:
                 diaphragm_lines.append(lines[l] + [d, l])
+            else: #discard lines too far away
+                if (calc_line_to_point_dist(lines[l],mouse_pos_world) - 0.5*wall_thickness) * camera_zoom < selection_dist:
+                    diaphragm_lines.append(lines[l] + [d, l])
 
+    all_results = []
+    all_result_identifiers = set()
     closest_i = None
     closest_dist = float('inf')
     for wi in range(len(wall_lines_near)):
         for di in range(len(diaphragm_lines)):
+            if all_lines: #the normal case checks this earlier
+                if not (walls[wall_lines_near[wi][5]][0] == diaphragms[diaphragm_lines[di][5]][0] or walls[wall_lines_near[wi][5]][1] == diaphragms[diaphragm_lines[di][5]][0]): #check x overlap
+                    continue
             if wall_lines_near[wi][0] == diaphragm_lines[di][0]: #same direction
                 axis = int(wall_lines_near[wi][0])
                 if abs(abs(wall_lines_near[wi][2-axis] - diaphragm_lines[di][2-axis]) - 0.5 * wall_thickness) < 0.5 * wall_thickness:
@@ -1203,17 +1220,27 @@ def calc_potential_joins(active_walls, x):
                         d2 = calc_line_to_point_dist(diaphragm_lines[di], mouse_pos_world)
                         min_d = min(d1, d2)
                         if min_d < closest_dist:
-                            valid = True #don't allow a diaphragm and wall to join more than once as that usually doesn't make physical sense
-                            #TODO: allow if they have the same purpendicular position?
-                            for join in wall_diaphragm_joins:
-                                if wall_lines_near[wi][5] == join[0] and  diaphragm_lines[di][5] == join[1]:
-                                    valid = False
-                            if valid:
-                                closest_dist = min_d
-                                closest_i = [wi, di]
-    if not closest_i:
-        return None, None
-    return wall_lines_near[closest_i[0]], diaphragm_lines[closest_i[1]]
+                            if all_lines:
+                                identifier = (wall_lines_near[wi][5], diaphragm_lines[di][5], wall_lines_near[wi][6], diaphragm_lines[di][6])
+                                if not identifier in all_result_identifiers:
+                                    all_result_identifiers.add(identifier)
+                                    all_results.append(list(identifier) + [wall_lines_near[wi][0], diaphragms[diaphragm_lines[di][5]][0]]) #add on direction, x position
+                            else:
+                                valid = True #don't allow a diaphragm and wall to join more than once as that usually doesn't make physical sense
+                                #TODO: allow if they have the same purpendicular position?
+                                for join in wall_diaphragm_joins:
+                                    if wall_lines_near[wi][5] == join[0] and  diaphragm_lines[di][5] == join[1]:
+                                        valid = False
+                                if valid:
+                                    closest_dist = min_d
+                                    closest_i = [wi, di]
+
+    if all_lines:
+        return all_results
+    else:
+        if not closest_i:
+            return None, None
+        return wall_lines_near[closest_i[0]], diaphragm_lines[closest_i[1]]
 
 #join format: [wall index, diaphragm index, wall_line_index, diaphragm_line_index, Vertical?, x, y1, z1, y2, z2]
 def add_wall_diaphragm_join():
@@ -1237,7 +1264,7 @@ def add_wall_diaphragm_join():
 #wall format: x_start, x_end, y, z, vertical?, dist, +[dist]*n (signed dist)
 #diaphragm format: x, y, z, dist, +[dist]*n (signed dist). Always starts vertical.
 #line format: vertical?, y_lower, z_lower, y_higher, z_higher
-def solve_join_constraints(round_x = True, joins = wall_diaphragm_joins):
+def solve_join_constraints(round_x = True, joins = wall_diaphragm_joins, update_join = True):
     for j in range(len(joins)):
         join = joins[j]
         wall = walls[join[0]]
@@ -1279,7 +1306,8 @@ def solve_join_constraints(round_x = True, joins = wall_diaphragm_joins):
             move_wall(wall, [0,z1 - wall_line[2]],join[2])
             move_diaphragm(diaphragm, [0,z1 - diaphragm_line[2]],join[3])
 
-        joins[j] = [join[0], join[1], join[2], join[3], join[4], join_x, y1, z1, y2, z2]
+        if update_join:
+            joins[j] = [join[0], join[1], join[2], join[3], join[4], join_x, y1, z1, y2, z2]
 
 #constraint for solver. does not happen in editor
 def solver_constraints(): #glue format: y, z, vertical?, dist, wall 1 id, wall 2 id, line 1 index, line 2 index
@@ -1297,14 +1325,18 @@ def solver_constraints(): #glue format: y, z, vertical?, dist, wall 1 id, wall 2
             calc_glue(active_walls, x)
             for gl in glue:
                 identifier = (gl[4], gl[5], gl[6], gl[7])
-                if not identifier in all_glue_before:
-                    all_glue_before.add(identifier)
+                all_glue_before.add(identifier)
+
+    global solver_diaphragm_joins
+
+    if not solver_diaphragm_joins:
+        solver_diaphragm_joins = calc_potential_joins(all_lines=True)
 
     all_correct = False
     i = 0 #not sure if this is really neccecary but may prevent infinite loops at the cost of losing glue pieces
     while (not all_correct) and i < 100:
         all_correct = True
-        solve_join_constraints()
+        solve_join_constraints(False, solver_diaphragm_joins, False)
         all_correct = all_correct and solve_glue_constraints(all_glue_before)
 
         i += 1
