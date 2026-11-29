@@ -36,7 +36,7 @@ warning_timeout = 2
 
 def init():
     global basicprog, instanceprog, uiprog, x, camera_center, camera_zoom, mouse_pos_screen, mouse_pos_world, last_mouse_pos, warnings, last_warnings, editmode
-    global closest_dist_sq, closest_index, closest_pos, closest_type, dragging_point
+    global closest_dist_sq, closest_index, closest_pos, closest_type, closest_join, dragging_point
     global vertices_buf, circle_buf, circle_vao, rect_buf, rect_vao
     global prog3d, brige_buf_updated, prog3d_data_buf, prog3d_index_buf, prog3d_vao, camera3d_v, camera3d_h, camera3d_pos, camera3d_forward, camera3d_up, camera3d_right, last_time
     global all_glue_before, solver_diaphragm_joins
@@ -177,6 +177,7 @@ def init():
     closest_index = [0,0] #rectangle, point
     closest_pos = [0,0]
     closest_type = ""
+    closest_join = [None, 0]
     dragging_point = False
 
     warnings = []
@@ -369,9 +370,13 @@ def draw_and_calc_diaphragms():
 
 #join format: [wall index, diaphragm index, wall_line_index, diaphragm_line_index, Vertical?, x, y1, z1, y2, z2]
 def draw_wall_diaphragm_joins():
-    for join in wall_diaphragm_joins:
+    for j in range(len(wall_diaphragm_joins)):
+        join = wall_diaphragm_joins[j]
         if join[5] == x:
-            basicprog['col'] = (1,0.3,0.1,0.6)
+            if closest_join[0] == j and closest_join[1] ** 0.5 * camera_zoom < selection_dist:
+                basicprog['col'] = (1,0.3,0.1,1)
+            else:
+                basicprog['col'] = (1,0.3,0.1,0.6)
             axis = int(join[4])
             points = [[join[6+axis],join[7-axis] - glue_render_thickness],
                                 [join[8+axis],join[7-axis] - glue_render_thickness],
@@ -436,7 +441,7 @@ def draw_and_calc_selection():
         circle_vao.render(moderngl.TRIANGLE_FAN,instances=1)
 
 def calc_selection():
-    global closest_dist_sq, closest_index, closest_pos, closest_type
+    global closest_dist_sq, closest_index, closest_pos, closest_type, closest_join
 
     closest_dist_sq = float('inf')
     closest_index = [0,0] #rectangle, point
@@ -466,6 +471,14 @@ def calc_selection():
                     closest_index = [w, i]
                     closest_pos = points[i]
                     closest_type = "diaphragm"
+
+    # joins
+    closest_join = [None, 0]
+    for i in range(len(wall_diaphragm_joins)):
+        if wall_diaphragm_joins[i][5] == x :
+            dist_sq = calc_line_to_point_dist([wall_diaphragm_joins[i][4]] + wall_diaphragm_joins[i][6:], mouse_pos_world)**2
+            if dist_sq < closest_dist_sq - 0.01*wall_thickness:
+                closest_join = [i, dist_sq]
 
 def draw_ui():
     global ui_redraw, last_warnings
@@ -683,7 +696,9 @@ def on_key_event(window, key, scancode, action, modifiers):
             ui_redraw = True
 
 def del_control():
-    if closest_dist_sq ** 0.5 * camera_zoom < selection_dist:
+    if (not (closest_join[0] is None)) and (closest_join[1] ** 0.5 * camera_zoom < selection_dist):
+        wall_diaphragm_joins.pop(closest_join[0])
+    elif closest_dist_sq ** 0.5 * camera_zoom < selection_dist:
         if closest_type == "wall":
             if len(walls[closest_index[0]]) == 6:
                 walls.pop(closest_index[0])
@@ -752,13 +767,15 @@ def list_to_python_dtypes(l):
         for item in obj:
             if type(item) == bool:
                 cur_obj.append(bool(item))
-            else:
+            elif type(item) != float and type(item) != int:
                 cur_obj.append(float(item))
+            else:
+                cur_obj.append(item)
         new_l.append(cur_obj)
     return new_l
 
 def print_design_as_text():
-    print(f"walls = {list_to_python_dtypes(walls)}\ndiaphragms = {list_to_python_dtypes(diaphragms)}")
+    print(f"walls = {list_to_python_dtypes(walls)}\ndiaphragms = {list_to_python_dtypes(diaphragms)}\nwall_diaphragm_joins = {list_to_python_dtypes(wall_diaphragm_joins)}")
 
 def add_fold_control(window):
     if closest_dist_sq ** 0.5 * camera_zoom < selection_dist:
@@ -1295,16 +1312,26 @@ def solve_join_constraints(round_x = True, joins = wall_diaphragm_joins, update_
             y2 = y1
             z2 = min(wall_line[4], diaphragm_line[4])
 
-            move_wall(wall, [y1 - wall_line[1],0],join[2])
-            move_diaphragm(diaphragm, [y1 - diaphragm_line[1],0],join[3])
+            if wall_line[1] > y1: #keep lines offset by their thickness, assume they were always on the same side of eachother that they are now
+                offset = wall_thickness*0.25
+            else:
+                offset = -wall_thickness*0.25
+
+            move_wall(wall, [y1 + offset - wall_line[1],0],join[2])
+            move_diaphragm(diaphragm, [y1 - offset - diaphragm_line[1],0],join[3])
         else:
             y1 = max(wall_line[1], diaphragm_line[1])
             z1 = (wall_line[2] + diaphragm_line[2])*0.5
             y2 = min(wall_line[3], diaphragm_line[3])
             z2 = z1
 
-            move_wall(wall, [0,z1 - wall_line[2]],join[2])
-            move_diaphragm(diaphragm, [0,z1 - diaphragm_line[2]],join[3])
+            if wall_line[2] > z1: #keep lines offset by their thickness, assume they were always on the same side of eachother that they are now
+                offset = wall_thickness*0.25
+            else:
+                offset = -wall_thickness*0.25
+
+            move_wall(wall, [0,z1 + offset - wall_line[2]],join[2])
+            move_diaphragm(diaphragm, [0,z1 - offset - diaphragm_line[2]],join[3])
 
         if update_join:
             joins[j] = [join[0], join[1], join[2], join[3], join[4], join_x, y1, z1, y2, z2]
@@ -1375,6 +1402,9 @@ def solve_glue_constraints(all_glue_before):
             move_wall(wall1, [0,z + offset - wall1_line[2]],gl[2])
             move_wall(wall2, [0,z - offset - wall2_line[2]],gl[3])
     return all_correct
+
+def line_intersection_constraint():
+    pass
 
 def warn(message):
     warnings.append([message, glfw.get_time()])
