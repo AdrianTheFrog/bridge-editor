@@ -6,15 +6,21 @@ from PIL import Image, ImageDraw, ImageFont
 
 #TODO: paper size constraint, bridge bounds constraint
 
+walls = [[0, 1250, -34.9627685546875, 22.974853515625, False, 58.13790512084961], [0, 1250, -27.62822914123535, 21.704853057861328, False, 5.95136833190918, -19.405044555664062, 33.26213836669922, 19.405044555664062, 5.79931640625], [25, 50, -19.136859893798828, 21.704851150512695, False, 28.18213653564453], [25, 50, -19.136859893798828, 3.5698084831237793, False, 28.18213653564453], [25, 50, -20.406858444213867, 3.5698084831237793, True, 18.13504409790039], [25, 50, 10.315277099609375, 3.5698084831237793, True, 18.13504409790039], [225, 250, -19.136859893798828, 21.704853057861328, False, 28.18213653564453], [225, 250, -19.136859893798828, 3.5698084831237793, False, 28.18213653564453], [225, 250, -20.4068603515625, 3.5698084831237793, True, 18.13504409790039], [225, 250, 10.315277099609375, 3.5698084831237793, True, 18.13504409790039], [500, 525, -20.4068603515625, 21.704853057861328, True, -18.13504409790039, 30.722137451171875, 18.135046005249023, -29.452136993408203], [725, 750, -20.4068603515625, 21.704853057861328, True, -18.13504409790039, 30.722137451171875, 18.135046005249023, -29.452136993408203], [1000, 1025, 10.315277099609375, 3.5698084831237793, True, 18.13504409790039], [1000, 1025, -20.4068603515625, 3.5698084831237793, True, 18.13504409790039], [1000, 1025, -19.136859893798828, 3.5698084831237793, False, 28.18213653564453], [1000, 1025, -19.136859893798828, 21.704853057861328, False, 28.18213653564453], [1200, 1225, 10.315277099609375, 3.5698084831237793, True, 18.13504409790039], [1200, 1225, -20.406858444213867, 3.5698084831237793, True, 18.13504409790039], [1200, 1225, -19.136859893798828, 3.5698084831237793, False, 28.18213653564453], [1200, 1225, -19.136859893798828, 21.704851150512695, False, 28.18213653564453]]
+diaphragms = [[25, -19.771860122680664, 4.204808235168457, 16.86504364013672, 29.452136993408203], [225, -19.771860122680664, 4.204808235168457, 16.86504364013672, 29.452136993408203], [500, -19.771860122680664, 4.204808235168457, 16.86504554748535, 29.452136993408203], [750, -19.771860122680664, 4.204808235168457, 16.86504554748535, 29.452136993408203], [1025, -19.771860122680664, 4.204808235168457, 16.86504364013672, 29.452136993408203], [1225, -19.771860122680664, 4.204808235168457, 16.86504364013672, 29.452136993408203]]
+
+
+
+#removing wall diaphragm joins for now since I think the solver assumes that anything that isn't glued is firmly joined
+#wall_diaphragm_joins = [[2, 1, 0, 1, 0.0, 1225, -19.771860122680664, 21.387359619140625, 9.680276870727539, 21.387359619140625], [4, 1, 0, 0, 1.0, 1225, -20.089359283447266, 4.839808464050293, -20.089359283447266, 20.43485450744629], [5, 1, 0, 2, 1.0, 1225, 9.997776985168457, 4.839808464050293, 9.997776985168457, 20.434852600097656], [3, 1, 0, 3, 0.0, 1225, -19.771860122680664, 3.887308359146118, 9.680276870727539, 3.887308359146118], [6, 0, 0, 1, 0.0, 25, -19.136859893798828, 21.387351989746094, 9.045276641845703, 21.387351989746094], [7, 0, 0, 3, 0.0, 25, -19.136859893798828, 3.887308359146118, 9.045276641845703, 3.887308359146118], [8, 0, 0, 0, 1.0, 25, -20.089359283447266, 4.204808235168457, -20.089359283447266, 21.06985092163086], [9, 0, 0, 2, 1.0, 25, 9.997776985168457, 4.204808235168457, 9.997776985168457, 21.06985092163086]]
+
 #wall format: x_start, x_end (not inclusive), y, z, vertical?, dist, +[dist]*n (signed dist)
-walls = [[0.0, 500.0, -17.801515579223633, 40.0, True, -62.392578125, 57.806884765625, 32.408782958984375, 29.99462890625, -30.016206741333008], [200.0, 1245.0, 10.0, -40.0, False, -60.0, 30.177001953125, 30.928483963012695, 29.822998046875, -30.928483963012695], [250.0, 700.0, -3.8416271209716797, -23.662578582763672, False, -15.229888916015625, 12.569580078125, -16.154888153076172], [250.0, 700.0, 41.27537155151367, -17.235681533813477, True, 25.98188591003418, 1.2700016498565674, -12.494548797607422], [500.0, 700.0, -17.801515579223633, -22.392578125, False, 59.0768928527832], [500.0, 700.0, 33.68335723876953, -23.662578582763672, False, 8.862016677856445, 18.64423370361328]]
 #note: maybe should add support for glue between diaphragms?
+
 #diaphragm format: x, y, z, dist, +[dist]*n (signed dist). Always starts vertical.
-diaphragms = [[0.0, -17.166515350341797, 32.738494873046875, -54.496070861816406, 56.53688430786133, 32.408782958984375, 27.141014099121094, 8.798258781433105, -15.942497253417969]]
+
 #join format: [wall index, diaphragm index, wall_line_index, diaphragm_line_index, Vertical?, x, y1, z1, y2, z2]
 #location params are used to check for rendering, they're recalculated on movement
-wall_diaphragm_joins = []
-cuts = []
 
 #bridge params
 wall_thickness = 1.27
@@ -35,9 +41,10 @@ camera3d_speed_horizontal = 3.
 camera3d_speed_slow = 50
 camera3d_speed_fast = 300
 warning_timeout = 2
+mirror_along_x = True
 
 def init():
-    global basicprog, instanceprog, uiprog, x, camera_center, camera_zoom, mouse_pos_screen, mouse_pos_world, last_mouse_pos, warnings, last_warnings, editmode
+    global basicprog, instanceprog, uiprog, x, camera_center, camera_zoom, mouse_pos_screen, mouse_pos_world, last_mouse_pos, warnings, last_warnings, editmode, active_frames
     global closest_dist_sq, closest_index, closest_pos, closest_type, closest_join, dragging_point
     global vertices_buf, circle_buf, circle_vao, rect_buf, rect_vao
     global prog3d, brige_buf_updated, prog3d_data_buf, prog3d_index_buf, prog3d_vao, camera3d_v, camera3d_h, camera3d_pos, camera3d_forward, camera3d_up, camera3d_right, last_time
@@ -209,6 +216,9 @@ def init():
     all_glue_before = None
     solver_diaphragm_joins = None
 
+    active_frames = []
+    refresh_keyframes()
+
 def cleanup_setup():
     ui_texture.release()
     ui_data.release()
@@ -267,6 +277,8 @@ def render(window):
 
     if editmode:
         bridge_buf_updated = False
+        if mirror_along_x:
+            mirror()
         solve_join_constraints()
         draw_and_calc_walls()
         draw_and_calc_diaphragms()
@@ -314,7 +326,7 @@ def draw_and_calc_walls():
             rect_vao.render(moderngl.TRIANGLE_STRIP)
 
     draw_and_calc_glue()
-    draw_wall_diaphragm_joins()
+    #draw_wall_diaphragm_joins()
 
     if True in active_walls:
         #draw points
@@ -412,24 +424,24 @@ def draw_and_calc_glue():
 def draw_and_calc_selection():
     if not dragging_point:
         calc_selection()
-        wall_line, diaphragm_line = calc_potential_joins(active_walls, x)
-        if wall_line:
-            if wall_line[0]: #show only segment with both lines
-                line = [True, (wall_line[1] + diaphragm_line[1])*0.5, max(wall_line[2], diaphragm_line[2]), (wall_line[3] + diaphragm_line[3])*0.5, min(wall_line[4], diaphragm_line[4])]
-            else:
-                line = [False, max(wall_line[1], diaphragm_line[1]), (wall_line[2] + diaphragm_line[2])*0.5, min(wall_line[3], diaphragm_line[3]), (wall_line[4] + diaphragm_line[4])*0.5]
-
-            basicprog['col'] = (1,0.3,0.1,0.4)
-            axis = int(line[0])
-            points = [[line[1+axis],line[2-axis] - glue_render_thickness],
-                                [line[3+axis],line[2-axis] - glue_render_thickness],
-                                [line[1+axis],line[2-axis] + glue_render_thickness],
-                                [line[3+axis],line[2-axis] + glue_render_thickness]]
-            if line[0]:
-                points = np.flip(points, axis=1)
-            data = np.array(((points - camera_center) * camera_zoom * axis_scale).flatten(),dtype=np.float32).tobytes()
-            rect_buf.write(data)
-            rect_vao.render(moderngl.TRIANGLE_STRIP)
+        # wall_line, diaphragm_line = calc_potential_joins(active_walls, x)
+        # if wall_line:
+        #     if wall_line[0]: #show only segment with both lines
+        #         line = [True, (wall_line[1] + diaphragm_line[1])*0.5, max(wall_line[2], diaphragm_line[2]), (wall_line[3] + diaphragm_line[3])*0.5, min(wall_line[4], diaphragm_line[4])]
+        #     else:
+        #         line = [False, max(wall_line[1], diaphragm_line[1]), (wall_line[2] + diaphragm_line[2])*0.5, min(wall_line[3], diaphragm_line[3]), (wall_line[4] + diaphragm_line[4])*0.5]
+        #
+        #     basicprog['col'] = (1,0.3,0.1,0.4)
+        #     axis = int(line[0])
+        #     points = [[line[1+axis],line[2-axis] - glue_render_thickness],
+        #                         [line[3+axis],line[2-axis] - glue_render_thickness],
+        #                         [line[1+axis],line[2-axis] + glue_render_thickness],
+        #                         [line[3+axis],line[2-axis] + glue_render_thickness]]
+        #     if line[0]:
+        #         points = np.flip(points, axis=1)
+        #     data = np.array(((points - camera_center) * camera_zoom * axis_scale).flatten(),dtype=np.float32).tobytes()
+        #     rect_buf.write(data)
+        #     rect_vao.render(moderngl.TRIANGLE_STRIP)
     if closest_dist_sq ** 0.5 * camera_zoom < selection_dist:
         if not dragging_point:
             instanceprog['col'] = (1,0.3,0.1)
@@ -475,15 +487,15 @@ def calc_selection():
                     closest_type = "diaphragm"
 
     # joins
-    closest_join = [None, 0]
-    for i in range(len(wall_diaphragm_joins)):
-        if wall_diaphragm_joins[i][5] == x :
-            dist_sq = calc_line_to_point_dist([wall_diaphragm_joins[i][4]] + wall_diaphragm_joins[i][6:], mouse_pos_world)**2
-            if dist_sq < closest_dist_sq - 0.01*wall_thickness:
-                closest_join = [i, dist_sq]
+    # closest_join = [None, 0]
+    # for i in range(len(wall_diaphragm_joins)):
+    #     if wall_diaphragm_joins[i][5] == x :
+    #         dist_sq = calc_line_to_point_dist([wall_diaphragm_joins[i][4]] + wall_diaphragm_joins[i][6:], mouse_pos_world)**2
+    #         if dist_sq < closest_dist_sq - 0.01*wall_thickness:
+    #             closest_join = [i, dist_sq]
 
 def draw_ui():
-    global ui_redraw, last_warnings
+    global ui_redraw, last_warnings, active_frames
 
     for warning in warnings:
         if warning[1] + warning_timeout < glfw.get_time():
@@ -500,10 +512,9 @@ def draw_ui():
         #info
         d.text((.01*window_size[1], .01*window_size[1]), f"x={x}", font=fntbig, fill=(255, 255, 255, 255))
         d.text((.15*window_size[1], .018*window_size[1]), "(up/down arrows, ±shift)", font=fntsmall, fill=(255, 255, 255, 255))
-        d.text((.01*window_size[1], .06*window_size[1]), "Tab/Esc: Toggle Viewer\ns: save\nAdd Objects:\n  v: vertical wall\n  h: horizontal wall\n  d: diaphragm\n  c: cut\nHighlighted Element:\n  x: delete element\n  f: add fold (shift: backwards)\n  j: join wall edge to diaphragm edge\n  ,/.: move in x (shift: faster)", font=fntsmall, fill=(255, 255, 255, 255))
+        d.text((.01*window_size[1], .06*window_size[1]), "Tab/Esc: Toggle Viewer\ns: save\nAdd Objects:\n  v: vertical wall\n  h: horizontal wall\n  d: diaphragm\n  c: cut\nHighlighted Element:\n  x: delete element\n  f: add fold (shift: backwards)\n  ,/.: move in x (shift: faster)", font=fntsmall, fill=(255, 255, 255, 255)) #j: join wall edge to diaphragm edge
 
         #keyframes
-        active_frames = [50,20,600,1250,1200,1100,1205,1005,1025,956,250,670,980,50,20,600,1250,1200,1100,1205,1005,1025,956,250,670,980]
         d.text((.24*window_size[1], .06*window_size[1]), split_text_list("keyframes: ", active_frames, 29), font=fntsmall, fill=(255, 255, 255, 255))
 
         #warnings
@@ -637,7 +648,20 @@ def camera_movement(window):
     last_time = cur_time
 
 def refresh_keyframes():
-    print("TODO: refresh_keyframes")
+    global active_frames, ui_redraw
+
+    ui_redraw = True
+
+    if mirror_along_x:
+        mirror()
+
+    active_frames_set = set()
+    for wall in walls:
+        active_frames_set.add(wall[0])
+        active_frames_set.add(wall[1])
+    for diaphragm in diaphragms:
+        active_frames_set.add(diaphragm[0])
+    active_frames = list(active_frames_set)
 
 def split_text_list(initial_text,textlist,max_len):
     cur_txt = initial_text
@@ -672,13 +696,19 @@ def on_key_event(window, key, scancode, action, modifiers):
     if action == glfw.PRESS:
         if editmode:
             if key == glfw.KEY_V: #vetical line
-                walls.append([x, min(x + 2 * x_step_large, bridge_length), mouse_pos_world[0], mouse_pos_world[1],True,8*wall_thickness])
+                if x > bridge_length/2 and mirror_along_x:
+                    walls.append([bridge_length-min(x + 2 * x_step_large, bridge_length), bridge_length-x, mouse_pos_world[0], mouse_pos_world[1],True,8*wall_thickness])
+                else:
+                    walls.append([x, min(x + 2 * x_step_large, bridge_length), mouse_pos_world[0], mouse_pos_world[1],True,8*wall_thickness])
                 refresh_keyframes()
             if key == glfw.KEY_H: #horizontal line
-                walls.append([x, min(x + 2 * x_step_large, bridge_length), mouse_pos_world[0], mouse_pos_world[1],False,8*wall_thickness])
+                if x > bridge_length/2 and mirror_along_x:
+                    walls.append([bridge_length-min(x + 2 * x_step_large, bridge_length), bridge_length-x, mouse_pos_world[0], mouse_pos_world[1],False,8*wall_thickness])
+                else:
+                    walls.append([x, min(x + 2 * x_step_large, bridge_length), mouse_pos_world[0], mouse_pos_world[1],False,8*wall_thickness])
                 refresh_keyframes()
             if key == glfw.KEY_D: #diaphragm
-                diaphragms.append([x, mouse_pos_world[0], mouse_pos_world[1], 8*wall_thickness, 8*wall_thickness])
+                diaphragms.append([min(x,bridge_length-x) if mirror_along_x else x, mouse_pos_world[0], mouse_pos_world[1], 8*wall_thickness, 8*wall_thickness])
                 refresh_keyframes()
             if key == glfw.KEY_F:
                 add_fold_control(window)
@@ -690,8 +720,8 @@ def on_key_event(window, key, scancode, action, modifiers):
                 push_object_control(window, 1)
             if key == glfw.KEY_S:
                 print_design_as_text()
-            if key == glfw.KEY_J:
-                add_wall_diaphragm_join()
+            #if key == glfw.KEY_J:
+            #    add_wall_diaphragm_join()
         if (key == glfw.KEY_ESCAPE) or (key == glfw.KEY_TAB):
             editmode = not editmode
             dragging_point = False
@@ -706,15 +736,15 @@ def del_control():
                 walls.pop(closest_index[0])
                 refresh_keyframes()
                 #handle joins
-                for i in range(len(wall_diaphragm_joins)-1, -1, -1):
-                    if wall_diaphragm_joins[i][0] == closest_index[0]:
-                        wall_diaphragm_joins.pop(i)
+                # for i in range(len(wall_diaphragm_joins)-1, -1, -1):
+                #     if wall_diaphragm_joins[i][0] == closest_index[0]:
+                #         wall_diaphragm_joins.pop(i)
             elif closest_index[1] + 5 == len(walls[closest_index[0]]):
                 walls[closest_index[0]].pop()
                 #handle joins
-                for i in range(len(wall_diaphragm_joins)-1, -1, -1):
-                    if wall_diaphragm_joins[i][0] == closest_index[0] and wall_diaphragm_joins[i][2] + 1 == closest_index[1]:
-                        wall_diaphragm_joins.pop(i)
+                # for i in range(len(wall_diaphragm_joins)-1, -1, -1):
+                #     if wall_diaphragm_joins[i][0] == closest_index[0] and wall_diaphragm_joins[i][2] + 1 == closest_index[1]:
+                #         wall_diaphragm_joins.pop(i)
             elif closest_index[1] == 0:
                 dist = walls[closest_index[0]][5]
                 walls[closest_index[0]].pop(5)
@@ -724,12 +754,12 @@ def del_control():
                     walls[closest_index[0]][2] += dist
                 walls[closest_index[0]][4] = not walls[closest_index[0]][4]
                 #handle joins
-                for i in range(len(wall_diaphragm_joins)-1, -1, -1):
-                    if wall_diaphragm_joins[i][0] == closest_index[0]:
-                        if wall_diaphragm_joins[i][2] == 0:
-                            wall_diaphragm_joins.pop(i)
-                        else:
-                            wall_diaphragm_joins[i][2] -= 1
+                # for i in range(len(wall_diaphragm_joins)-1, -1, -1):
+                #     if wall_diaphragm_joins[i][0] == closest_index[0]:
+                #         if wall_diaphragm_joins[i][2] == 0:
+                #             wall_diaphragm_joins.pop(i)
+                #         else:
+                #             wall_diaphragm_joins[i][2] -= 1
             else:
                 warn("can only delete walls from ends")
         elif closest_type == "diaphragm":
@@ -756,9 +786,9 @@ def del_control():
                     diaphragms[closest_index[0]].pop(closest_index[1]+3)
                 #handle joins
                 #TODO: let them persist when possible
-                for i in range(len(wall_diaphragm_joins)-1, -1, -1):
-                    if wall_diaphragm_joins[i][1] == closest_index[0]:
-                        wall_diaphragm_joins.pop(i)
+                # for i in range(len(wall_diaphragm_joins)-1, -1, -1):
+                #     if wall_diaphragm_joins[i][1] == closest_index[0]:
+                #         wall_diaphragm_joins.pop(i)
     else:
         warn("no object highlighted")
 
@@ -777,7 +807,7 @@ def list_to_python_dtypes(l):
     return new_l
 
 def print_design_as_text():
-    print(f"walls = {list_to_python_dtypes(walls)}\ndiaphragms = {list_to_python_dtypes(diaphragms)}\nwall_diaphragm_joins = {list_to_python_dtypes(wall_diaphragm_joins)}")
+    print(f"walls = {list_to_python_dtypes(walls)}\ndiaphragms = {list_to_python_dtypes(diaphragms)}") # \nwall_diaphragm_joins = {list_to_python_dtypes(wall_diaphragm_joins)}")
 
 def add_fold_control(window):
     if closest_dist_sq ** 0.5 * camera_zoom < selection_dist:
@@ -798,9 +828,9 @@ def add_fold_control(window):
                 walls[closest_index[0]][4] = not walls[closest_index[0]][4]
 
                 #handle joins
-                for i in range(len(wall_diaphragm_joins)-1, -1, -1):
-                    if wall_diaphragm_joins[i][1] == closest_index[0]:
-                        wall_diaphragm_joins[i][2] += 1
+                # for i in range(len(wall_diaphragm_joins)-1, -1, -1):
+                #     if wall_diaphragm_joins[i][1] == closest_index[0]:
+                #         wall_diaphragm_joins[i][2] += 1
             else:
                 warn("no end highlighted")
         elif closest_type == "diaphragm":
@@ -813,10 +843,10 @@ def add_fold_control(window):
             diaphragms[closest_index[0]].insert(closest_index[1]+3, 6*wall_thickness*direction)
 
             #handle joins
-            for i in range(len(wall_diaphragm_joins)-1, -1, -1):
-                if wall_diaphragm_joins[i][1] == closest_index[0]:
-                    if wall_diaphragm_joins[i][3] > closest_index[1]:
-                        wall_diaphragm_joins[i][3] += 2
+            # for i in range(len(wall_diaphragm_joins)-1, -1, -1):
+            #     if wall_diaphragm_joins[i][1] == closest_index[0]:
+            #         if wall_diaphragm_joins[i][3] > closest_index[1]:
+            #             wall_diaphragm_joins[i][3] += 2
     else:
         warn("no object highlighted")
 
@@ -1187,7 +1217,7 @@ def calc_line_to_point_dist(line, point):
 
 
 #join format: [wall index, diaphragm index, wall_line_index, diaphragm_line_index, Vertical?, x, y1, z1, y2, z2]
-def calc_potential_joins(active_walls = None, x = None, all_lines = False):
+def calc_potential_joins(active_walls = None, x = None, all_lines = True): #all_lines = False):
     wall_lines = []
     for i in range(len(walls)):
         if all_lines:
@@ -1283,7 +1313,7 @@ def add_wall_diaphragm_join():
 #wall format: x_start, x_end, y, z, vertical?, dist, +[dist]*n (signed dist)
 #diaphragm format: x, y, z, dist, +[dist]*n (signed dist). Always starts vertical.
 #line format: vertical?, y_lower, z_lower, y_higher, z_higher
-def solve_join_constraints(round_x = True, joins = wall_diaphragm_joins, update_join = True):
+def solve_join_constraints(round_x = True, joins = [], update_join = True): #joins = wall_diaphragm_joins, update_join = True):
     for j in range(len(joins)):
         join = joins[j]
         wall = walls[join[0]]
@@ -1497,6 +1527,30 @@ def line_intersection_constraint():
             vertical = not vertical
         I += len(wall)-5
 
+#wall format: x_start, x_end (not inclusive), y, z, vertical?, dist, +[dist]*n (signed dist)
+#diaphragm format: x, y, z, dist, +[dist]*n (signed dist). Always starts vertical.
+#join format: [wall index, diaphragm index, wall_line_index, diaphragm_line_index, Vertical?, x, y1, z1, y2, z2]
+def mirror():
+    #mirror walls
+    for w in range(len(walls)-1,-1,-1):
+        if walls[w][0] > bridge_length/2: #remove walls on 2nd half
+            walls.pop(w)
+        elif walls[w][1] > bridge_length/2: #walls that extend over the halfway mark
+            walls[w][1] = bridge_length - walls[w][0]
+        else: #walls that are entirely on the close side
+            new_wall = walls[w].copy()
+            new_wall[0] = bridge_length - walls[w][1]
+            new_wall[1] = bridge_length - walls[w][0]
+            walls.append(new_wall)
+
+    #mirror diaphragms
+    for d in range(len(diaphragms)-1,-1,-1):
+        if diaphragms[d][0] > bridge_length/2: #remove walls on 2nd half
+            diaphragms.pop(d)
+        else:
+            new_diaphragm = diaphragms[d].copy()
+            new_diaphragm[0] = bridge_length - diaphragms[d][0]
+            diaphragms.append(new_diaphragm)
 
 def warn(message):
     warnings.append([message, glfw.get_time()])
