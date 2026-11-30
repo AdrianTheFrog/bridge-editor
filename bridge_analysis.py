@@ -77,7 +77,9 @@ def section(walls, x):
     (shear buckling is worked out later because it needs the diaphragm spacing)."""
     active = []
     for wall in walls:
-        active.append(wall[0] <= x < wall[1])
+        #consider walls only as strong as their weakest section in the interval
+        #consider absolute start of wall to have no strength as well, as there is a point between the joint of two sections where neither section is (except at start)
+        active.append(wall[0] + (1 if x > 0 else 0) <= x <= wall[1] - 1)
 
     rects = []      # every piece of matboard: [y, z, width, height]
     flat = []       # horizontal plate centre lines: (y1, y2, z)
@@ -241,7 +243,7 @@ def solve(walls, diaphragm_list):
         V, M = ENVELOPES[name]
         weight = sum(cars)
         lowest = {}    # lowest FOS of each mode along the span
-        for x in range(SPAN + 1):
+        for x in range(SPAN + 1): #TODO: make sure this isn't making the first and last 2.5cm too weak
             key = []
             for wall in walls:
                 key.append(wall[0] <= x + SUPPORT < wall[1])
