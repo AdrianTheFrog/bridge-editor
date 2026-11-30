@@ -283,6 +283,53 @@ def solve(walls, diaphragm_list):
         results[name] = (weight, lowest)
     return results
 
+#TODO: add self weight to shear and moments
+def solve_case(walls, diaphragm_list, case):
+    """Analyse editor wall and diaphragm lists under one case, returning factor of safety."""
+    diaphragms = []
+    for d in diaphragm_list:
+        diaphragms.append(d[0] - SUPPORT)
+    diaphragms.sort()
+
+    cars = LOAD_CASES[case]
+    if case not in ENVELOPES:
+        ENVELOPES[case] = envelopes(cars)      # depends only on the train, not the bridge
+    V, M = ENVELOPES[case]
+
+    lowest = {}    # lowest FOS of each mode along the span
+    for x in range(SPAN + 1): #TODO: make sure this isn't making the first and last 2.5cm too weak
+        cap, webs, tau_per_V = section(walls, x + SUPPORT)
+
+        # diaphragm spacing a around x (the larger panel if x is on a diaphragm);
+        # stays 0 if there is no diaphragm on one side of x
+        a = 0.0
+        for i in range(len(diaphragms) - 1):
+            if diaphragms[i] <= x <= diaphragms[i + 1]:
+                a = max(a, diaphragms[i + 1] - diaphragms[i])
+
+        # shear buckling of each web: k = 5, h = web height, a = diaphragm spacing
+        shear_buckling = []
+        for y, t, z_top_web, h in webs:
+            if a > 0:
+                tau_cr = 5 * PLATE * ((t / h) ** 2 + (t / a) ** 2)
+            else:
+                tau_cr = 5 * PLATE * (t / h) ** 2      # no diaphragm on one side: no help from a
+            shear_buckling.append(tau_cr / tau_per_V)
+
+        capacities = dict(cap)
+        if len(shear_buckling) > 0:
+            capacities["shear buckling"] = min(shear_buckling)
+        for mode, capacity in capacities.items():
+            if mode in MOMENT_MODES:
+                demand = M[x]
+            else:
+                demand = V[x]
+            if demand > 0:
+                fos = capacity / demand
+                if mode not in lowest or fos < lowest[mode]:
+                    lowest[mode] = fos
+
+    return lowest
 
 def print_results(results):
     for name, (weight, lowest) in results.items():

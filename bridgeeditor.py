@@ -52,9 +52,7 @@ camera3d_speed_fast = 300
 warning_timeout = 2
 mirror_along_x = False
 
-#constraint solver config
-constraint_solver_substeps = 10
-
+initialized = False
 def init():
     global basicprog, instanceprog, uiprog, x, camera_center, camera_zoom, mouse_pos_screen, mouse_pos_world, last_mouse_pos, warnings, last_warnings, editmode, active_frames
     global closest_dist_sq, closest_index, closest_pos, closest_type, closest_join, closest_wall_line, dragging_point
@@ -1422,7 +1420,7 @@ def solve_join_constraints(round_x = True, joins = [], update_join = True): #joi
 
 #constraint for solver. does not happen in editor
 def solver_constraints(): #glue format: y, z, vertical?, dist, wall 1 id, wall 2 id, line 1 index, line 2 index
-    global all_glue_before
+    global all_glue_before, walls, unquantized_walls
 
     if not all_glue_before:
         all_glue_before = set()
@@ -1443,15 +1441,14 @@ def solver_constraints(): #glue format: y, z, vertical?, dist, wall 1 id, wall 2
     if not solver_diaphragm_joins:
         solver_diaphragm_joins = calc_potential_joins(all_lines=True)
 
-    for i in range(constraint_solver_substeps):
-        walls, proportion = height_constraint(unquantized_walls) #using the technique where the derivatives adjust an unquantized version but strength is calculated from the quantization (known as quantization aware training)
-        solve_join_constraints(False, solver_diaphragm_joins, False)
-        line_intersection_constraint()
-        paper_area_constraint()
-        paper_dimensions_constraint()
-        enforce_top_surface_bounds()
-        solve_glue_constraints(all_glue_before)
-        unquantized_walls = reverse_height_constraint(walls, proportion)
+    walls, proportion = height_constraint(unquantized_walls) #using the technique where the derivatives adjust an unquantized version but strength is calculated from the quantization (known as quantization aware training)
+    solve_join_constraints(False, solver_diaphragm_joins, False)
+    line_intersection_constraint()
+    paper_area_constraint()
+    paper_dimensions_constraint()
+    enforce_top_surface_bounds()
+    solve_glue_constraints(all_glue_before)
+    unquantized_walls = reverse_height_constraint(walls, proportion)
 
 def solve_glue_constraints(all_glue_before):
     all_correct = True
@@ -1554,7 +1551,7 @@ def line_intersection_constraint():
                 y_overlap = max(min(y2, oy2) - max(y1, oy1),0)
                 z_overlap = max(min(z2, oz2) - max(z1, oz1),0)
 
-                if x_overlap > 0 and y_overlap > 0 and z_overlap > 0:
+                if abs(x_overlap) > tolerance and abs(y_overlap) > tolerance and abs(z_overlap) > tolerance:
                     #direction: vector between the centers weighted to give more prominence to axis with a shorter overlap
                     direction = np.array([(x_start + x_end - line[7] - line[8])/x_overlap, (y1 + y2 - oy1 - oy2)/y_overlap, (z1 + z2 - oz1 - oz2)/z_overlap])
                     move_dist = min(x_overlap/abs(direction[0]+1e-10), y_overlap/abs(direction[1]+1e-10), z_overlap/abs(direction[2]+1e-10))
@@ -1715,9 +1712,9 @@ def height_constraint(unquantized_walls):
 
     unquantized_height = top_height - (bottom_heights[0] + bottom_heights[1]) * 0.5
     new_height = min(round(unquantized_height/rounded_height_increment)*rounded_height_increment,max_height)
-    print(unquantized_height, new_height)
     proportion = new_height/unquantized_height
 
+    #stretch unquantized walls to match height
     new_walls = []
     for wall_orig in unquantized_walls:
         wall = wall_orig.copy()
@@ -1729,6 +1726,7 @@ def height_constraint(unquantized_walls):
             vertical = not vertical
         new_walls.append(wall)
 
+    #if quantized height changed, stretch diaphragms to match
     if not prev_quantized_height:
         prev_quantized_height = unquantized_height
     if new_height != prev_quantized_height:
@@ -1761,14 +1759,14 @@ def reverse_height_constraint(walls, proportion):
 def warn(message):
     warnings.append([message, glfw.get_time()])
 
-def main():
-    global ctx, screen_coord_scale
+def main(window_name):
+    global ctx, screen_coord_scale, initialized
 
     # Create a windowed mode window and its OpenGL context
     glfw.init()
     glfw.window_hint(glfw.SAMPLES,4)
     glfw.window_hint(glfw.RESIZABLE,True)
-    window = glfw.create_window(1280, 720, "Bridge Editor", None, None)
+    window = glfw.create_window(1280, 720, window_name, None, None)
 
     screen_coord_scale = glfw.get_window_content_scale(window)
 
@@ -1778,6 +1776,7 @@ def main():
     ctx = moderngl.create_context()
     ctx.viewport = (0,0) + glfw.get_framebuffer_size(window)
     init()
+    initialized = True
     setup(window)
 
     glfw.set_framebuffer_size_callback(window, resize)
@@ -1799,7 +1798,8 @@ def main():
 
     glfw.terminate()
 
-if __name__ == "__main__":
-    main()
     print("Design at close:")
     print_design_as_text()
+
+if __name__ == "__main__":
+    main("Bridge Editor")
