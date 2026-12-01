@@ -4,8 +4,8 @@ import math
 import glfw
 from PIL import Image, ImageDraw, ImageFont
 
-walls = [[0, 1015, -54.348182678222656, 44.435923513012014, False, 99.3665542602539], [235, 1250, -27.62366485595703, 43.165924072265625, False, 5.948820114135742, -38.726539611816406, 33.2601203918457, 38.72654342651367, 5.7404632568359375], [25, 50, -19.165626525878906, 43.165924072265625, False, 28.244430541992188], [25, 50, -19.165626525878906, 5.702461242675781, False, 28.244430541992188], [25, 50, -20.435626983642578, 5.702461242675781, True, 37.463462829589844], [25, 50, 10.348804473876953, 5.702461242675781, True, 37.463462829589844], [225, 250, -19.165626525878906, 43.165924072265625, False, 28.244430541992188], [225, 250, -19.165626525878906, 5.702461242675781, False, 28.244430541992188], [225, 250, -20.435626983642578, 5.702461242675781, True, 37.463462829589844], [225, 250, 10.348804473876953, 5.702461242675781, True, 37.463462829589844], [500, 525, -20.4068603515625, 43.165924072265625, True, -37.456539154052734, 30.722135543823242, 37.456539154052734, -29.45213508605957], [725, 750, -20.404844284057617, 43.165924072265625, True, -37.456539154052734, 30.72011947631836, 37.456539154052734, -29.45213508605957], [1000, 1025, 10.315275192260742, 5.709384918212891, True, 37.456539154052734], [1000, 1025, -20.4068603515625, 5.709384918212891, True, 37.456539154052734], [1000, 1025, -19.136859893798828, 5.709384918212891, False, 28.1821346282959], [1000, 1025, -19.134843826293945, 43.165924072265625, False, 28.18012046813965], [1200, 1225, 10.315275192260742, 5.709384918212891, True, 37.456539154052734], [1200, 1225, -20.404844284057617, 5.709384918212891, True, 37.456539154052734], [1200, 1225, -19.134843826293945, 5.709384918212891, False, 28.18012046813965], [1200, 1225, -19.134843826293945, 43.165924072265625, False, 28.18012046813965], [1015, 1250, -54.348182678222656, 44.435923513012014, False, 99.36656188964844], [1000, 1030, 18.538619995117188, 43.165924072265625, False, 23.830020904541016], [1000, 1030, -51.414737701416016, 43.165924072265625, False, 22.521072387695312], [215, 250, -27.679746627807617, 41.89592742919922, False, 4.704118728637695, -38.78883743286133, 35.881683349609375, 38.78883743286133, 4.423879623413086], [0, 235, -27.62366485595703, 43.165924072265625, False, 5.918037414550781, -38.733463287353516, 33.324432373046875, 38.733463287353516, 5.706933975219727]]
-diaphragms = [[25, -19.800626754760742, 6.337460994720459, 36.19346618652344, 29.51443099975586], [225, -19.800626754760742, 6.337460994720459, 36.19346618652344, 29.51443099975586], [500, -19.771860122680664, 6.344384670257568, 36.18654251098633, 29.45213508605957], [750, -19.76984405517578, 6.344384670257568, 36.184871673583984, 29.450119018554688], [1025, -19.771860122680664, 6.344384670257568, 36.18654251098633, 29.452136993408203], [1225, -19.76984405517578, 6.344384670257568, 36.18654251098633, 29.450119018554688]]
+walls = [[0, 1015, -54.348183, 104.43286, False, 100.0], [235, 1250, -39.773665, 103.16286, False, 5.936115, -98.730008, 57.587216, 98.730006, 5.726071], [25, 50, -31.315627, 103.162867, False, 52.544431], [25, 50, -31.315627, 5.702763, False, 52.544431], [25, 50, -32.567848, 5.702235, True, 97.459595], [25, 50, 22.480013, 5.702235, True, 97.459595], [225, 250, -31.315627, 103.16287, False, 52.544431], [225, 250, -31.315627, 5.702781, False, 52.544431], [225, 250, -32.567788, 5.702235, True, 97.459595], [225, 250, 22.479944, 5.702235, True, 97.459595], [500, 525, -32.56776, 103.16183, True, -97.459048, 55.047671, 97.460091, -53.76677], [725, 750, -32.567758, 103.16183, True, -97.459061, 55.047674, 97.460107, -53.766775], [1000, 1025, 22.47981, 5.709158, True, 97.452671], [1000, 1025, -32.56767, 5.709158, True, 97.452671], [1000, 1025, -31.28686, 5.702794, False, 52.482135], [1000, 1025, -31.284844, 103.16287, False, 52.48012], [1200, 1225, 22.479543, 5.709158, True, 97.452671], [1200, 1225, -32.567443, 5.709158, True, 97.452671], [1200, 1225, -31.284844, 5.702883, False, 52.48012], [1200, 1225, -31.284844, 103.162883, False, 52.48012], [1015, 1250, -54.348183, 104.432874, False, 100.0], [1000, 1030, 30.68862, 103.162878, False, 11.680021], [1000, 1030, -51.414738, 103.162874, False, 10.371072], [215, 250, -39.829747, 101.892862, False, 4.722078, -98.730045, 60.127474, 98.730042, 4.46013], [0, 235, -39.773665, 103.162862, False, 5.935996, -98.730045, 57.587474, 98.730042, 5.725933]]
+diaphragms = [[25, -31.93304, 6.337704, 96.190174, 53.778277], [225, -31.932881, 6.337756, 96.190117, 53.777933], [500, -31.932792, 6.337763, 96.190112, 53.77774], [750, -31.932757, 6.337756, 96.190123, 53.777676], [1025, -31.932582, 6.337819, 96.190067, 53.777288], [1225, -31.932217, 6.337972, 96.189924, 53.776493]]
 
 #using the technique where the derivatives adjust an unquantized version but strength is calculated from the quantization (known as quantization aware training)
 unquantized_walls = walls
@@ -33,6 +33,7 @@ max_wall_width = 813
 max_paper_area = 1016*813*0.8 #want paper left over to be able to fit in shapes, make repairs/redo parts, etc
 max_height = 200
 rounded_height_increment = 20
+height_snap_margin = 2 #how far past the halfway point between two rounded heights the solver has to get before the height changes
 support_x_1 = 25
 support_x_2 = 1225
 
@@ -52,12 +53,18 @@ camera3d_speed_fast = 300
 warning_timeout = 2
 mirror_along_x = False
 
+#solver state. Defined here as well as in init() because the solver's worker processes import this file without ever opening the editor window
+all_glue_before = None
+solver_diaphragm_joins = None
+prev_quantized_height = None
+
 initialized = False
 def init():
     global basicprog, instanceprog, uiprog, x, camera_center, camera_zoom, mouse_pos_screen, mouse_pos_world, last_mouse_pos, warnings, last_warnings, editmode, active_frames
     global closest_dist_sq, closest_index, closest_pos, closest_type, closest_join, closest_wall_line, dragging_point
     global vertices_buf, circle_buf, circle_vao, rect_buf, rect_vao
-    global prog3d, brige_buf_updated, prog3d_data_buf, prog3d_index_buf, prog3d_vao, camera3d_v, camera3d_h, camera3d_pos, camera3d_forward, camera3d_up, camera3d_right, last_time
+    global point_offset_from_mouse, mouse_original, object_original
+    global prog3d, bridge_buf_updated, prog3d_data_buf, prog3d_index_buf, prog3d_vao, camera3d_v, camera3d_h, camera3d_pos, camera3d_forward, camera3d_up, camera3d_right, last_time
     global all_glue_before, solver_diaphragm_joins, prev_quantized_height
 
     ctx.enable(moderngl.BLEND)
@@ -222,7 +229,12 @@ def init():
     last_time = 0
 
     editmode = True
-    brige_buf_updated = False
+    bridge_buf_updated = False
+
+    #drag state, set when a drag starts
+    point_offset_from_mouse = None
+    mouse_original = None
+    object_original = None
 
     all_glue_before = None
     solver_diaphragm_joins = None
@@ -278,6 +290,9 @@ def setup(window):
 
 
 def resize(window, width, height):
+    #a minimised window reports a size of 0x0: there is nothing to draw, and setup() divides by the height
+    if width == 0 or height == 0 or 0 in glfw.get_window_size(window):
+        return
     ctx.viewport = (0,0,width,height)
     cleanup_setup()
     setup(window)
@@ -290,7 +305,7 @@ def render(window):
     if editmode:
         bridge_buf_updated = False
         if mirror_along_x:
-            mirror()
+            mirror(walls, diaphragms)
         #solve_join_constraints()
         draw_and_calc_walls()
         draw_and_calc_diaphragms()
@@ -703,7 +718,7 @@ def refresh_keyframes():
     ui_redraw = True
 
     if mirror_along_x:
-        mirror()
+        mirror(walls, diaphragms)
 
     active_frames_set = set()
     for wall in walls:
@@ -1231,8 +1246,11 @@ def points_to_lines(points): #line format: vertical?, y_lower, z_lower, y_higher
     return lines
 
 #glue format: y, z, vertical?, dist, wall 1 id, wall 2 id, line 1 index, line 2 index
-def calc_glue(active_walls, x):
+#wall_list: walls to check, defaults to the editor's walls. Returns the glue list as well as setting the global one the renderer draws.
+def calc_glue(active_walls, x, wall_list = None):
     global glue
+
+    walls = globals()["walls"] if wall_list is None else wall_list
 
     wall_lines = []
     for i in range(len(walls)):
@@ -1241,7 +1259,7 @@ def calc_glue(active_walls, x):
                 cur_lines = points_to_lines(wall_to_points(walls[i]))
                 wall_lines += [cur_lines[l] + [i, l] for l in range(len(cur_lines))] #vertical? y_lower, z_lower, y_higher, z_higher, wall id, line number
 
-    glue = []
+    new_glue = []
     for i1 in range(len(wall_lines)):
         for i2 in range(1+i1,len(wall_lines)):
             if wall_lines[i1][0] == wall_lines[i2][0]: #same direction
@@ -1251,9 +1269,12 @@ def calc_glue(active_walls, x):
                     min_top = min(wall_lines[i1][3+axis],wall_lines[i2][3+axis])
                     if min_top > max_bottom:
                         if axis == 1: #(vertical)
-                            glue.append([(wall_lines[i1][1] + wall_lines[i2][1])/2, max_bottom, True, min_top-max_bottom, wall_lines[i1][5], wall_lines[i2][5], wall_lines[i1][6], wall_lines[i2][6]])
+                            new_glue.append([(wall_lines[i1][1] + wall_lines[i2][1])/2, max_bottom, True, min_top-max_bottom, wall_lines[i1][5], wall_lines[i2][5], wall_lines[i1][6], wall_lines[i2][6]])
                         else:
-                            glue.append([max_bottom, (wall_lines[i1][2] + wall_lines[i2][2])/2, False, min_top-max_bottom, wall_lines[i1][5], wall_lines[i2][5], wall_lines[i1][6], wall_lines[i2][6]])
+                            new_glue.append([max_bottom, (wall_lines[i1][2] + wall_lines[i2][2])/2, False, min_top-max_bottom, wall_lines[i1][5], wall_lines[i2][5], wall_lines[i1][6], wall_lines[i2][6]])
+
+    glue = new_glue
+    return new_glue
 
 #line format: vertical?, y_lower, z_lower, y_higher, z_higher
 def calc_line_to_point_dist(line, point):
@@ -1268,7 +1289,11 @@ def calc_line_to_point_dist(line, point):
 
 
 #join format: [wall index, diaphragm index, wall_line_index, diaphragm_line_index, Vertical?, x, y1, z1, y2, z2]
-def calc_potential_joins(active_walls = None, x = None, all_lines = True): #all_lines = False):
+#wall_list, diaphragm_list: what to check, default to the editor's own
+def calc_potential_joins(active_walls = None, x = None, all_lines = True, wall_list = None, diaphragm_list = None): #all_lines = False):
+    walls = globals()["walls"] if wall_list is None else wall_list
+    diaphragms = globals()["diaphragms"] if diaphragm_list is None else diaphragm_list
+
     wall_lines = []
     for i in range(len(walls)):
         if all_lines:
@@ -1316,16 +1341,16 @@ def calc_potential_joins(active_walls = None, x = None, all_lines = True): #all_
                     max_bottom = max(wall_lines_near[wi][1+axis],diaphragm_lines[di][1+axis])
                     min_top = min(wall_lines_near[wi][3+axis],diaphragm_lines[di][3+axis])
                     if min_top > max_bottom:
-                        d1 = calc_line_to_point_dist(wall_lines_near[wi], mouse_pos_world)
-                        d2 = calc_line_to_point_dist(diaphragm_lines[di], mouse_pos_world)
-                        min_d = min(d1, d2)
-                        if min_d < closest_dist:
-                            if all_lines:
-                                identifier = (wall_lines_near[wi][5], diaphragm_lines[di][5], wall_lines_near[wi][6], diaphragm_lines[di][6])
-                                if not identifier in all_result_identifiers:
-                                    all_result_identifiers.add(identifier)
-                                    all_results.append(list(identifier) + [wall_lines_near[wi][0], diaphragms[diaphragm_lines[di][5]][0]]) #add on direction, x position
-                            else:
+                        if all_lines: #every join counts, the mouse position doesn't come into it (and doesn't exist outside the editor window)
+                            identifier = (wall_lines_near[wi][5], diaphragm_lines[di][5], wall_lines_near[wi][6], diaphragm_lines[di][6])
+                            if not identifier in all_result_identifiers:
+                                all_result_identifiers.add(identifier)
+                                all_results.append(list(identifier) + [wall_lines_near[wi][0], diaphragms[diaphragm_lines[di][5]][0]]) #add on direction, x position
+                        else:
+                            d1 = calc_line_to_point_dist(wall_lines_near[wi], mouse_pos_world)
+                            d2 = calc_line_to_point_dist(diaphragm_lines[di], mouse_pos_world)
+                            min_d = min(d1, d2)
+                            if min_d < closest_dist:
                                 valid = True #don't allow a diaphragm and wall to join more than once as that usually doesn't make physical sense
                                 #TODO: allow if they have the same purpendicular position?
                                 for join in wall_diaphragm_joins:
@@ -1429,7 +1454,7 @@ def calc_all_glue_params(walls, glue_precalculated):
             wall_lines[(i, l)] = cur_lines[l] #(wall id, line number) : [vertical? y_lower, z_lower, y_higher, z_higher]
 
     all_glue_params = []
-    for glue in all_glue_before:
+    for glue in glue_precalculated:
         line1 = wall_lines[(glue[0],glue[2])]
         line2 = wall_lines[(glue[1],glue[3])]
         axis = line1[0]
@@ -1446,11 +1471,12 @@ def calc_all_glue_params(walls, glue_precalculated):
 def solver_constraints(walls, unquantized_walls, diaphragms, prev_quantized_height, all_glue_before_l = None, solver_diaphragm_joins_l = None): #glue format: y, z, vertical?, dist, wall 1 id, wall 2 id, line 1 index, line 2 index
     global all_glue_before
 
-    if all_glue_before_l:
+    #"is None" rather than truthiness: a design with no glue or no joins gives an empty list, which is a valid answer and must not be recalculated
+    if all_glue_before_l is not None:
         all_glue_before = all_glue_before_l
 
-    if not all_glue_before:
-        all_glue_before = set()
+    if all_glue_before is None:
+        glue_ids = set()
         for x in range(0,bridge_length + x_step_small, x_step_small):
             active_walls = []
             for wall in walls:
@@ -1458,22 +1484,25 @@ def solver_constraints(walls, unquantized_walls, diaphragms, prev_quantized_heig
                     active_walls.append(True)
                 else:
                     active_walls.append(False)
-            calc_glue(active_walls, x)
-            for gl in glue:
+            #use the returned list, the global one can be overwritten by the render thread in between
+            for gl in calc_glue(active_walls, x, walls):
                 identifier = (gl[4], gl[5], gl[6], gl[7])
-                all_glue_before.add(identifier)
-        all_glue_before = list(all_glue_before)
+                glue_ids.add(identifier)
+        all_glue_before = sorted(glue_ids)
 
     global solver_diaphragm_joins
 
-    if solver_diaphragm_joins_l:
+    if solver_diaphragm_joins_l is not None:
         solver_diaphragm_joins = solver_diaphragm_joins_l
 
-    if not solver_diaphragm_joins:
-        solver_diaphragm_joins = calc_potential_joins(all_lines=True)
+    if solver_diaphragm_joins is None:
+        solver_diaphragm_joins = calc_potential_joins(all_lines=True, wall_list=walls, diaphragm_list=diaphragms)
 
     #using the technique where the derivatives adjust an unquantized version but strength is calculated from the quantization (known as quantization aware training)
-    walls, unquantized_walls, proportion, prev_quantized_height = height_constraint(unquantized_walls, prev_quantized_height)
+    walls, unquantized_walls, proportion, prev_quantized_height = height_constraint(unquantized_walls, diaphragms, prev_quantized_height)
+    #stretching the height also stretches the one-thickness gap between glued layers. Put that right before anything else looks at the walls,
+    #otherwise the intersection constraint sees squashed layers as collisions and pushes the walls apart (including along the bridge)
+    walls = solve_glue_constraints(all_glue_before, walls)
 
     walls, diaphragms = solve_join_constraints(walls, diaphragms, False, solver_diaphragm_joins, False)
     walls = line_intersection_constraint(walls)
@@ -1588,10 +1617,18 @@ def line_intersection_constraint(walls):
                 if abs(x_overlap) > tolerance and abs(y_overlap) > tolerance and abs(z_overlap) > tolerance:
                     #direction: vector between the centers weighted to give more prominence to axis with a shorter overlap
                     direction = np.array([(x_start + x_end - line[7] - line[8])/x_overlap, (y1 + y2 - oy1 - oy2)/y_overlap, (z1 + z2 - oz1 - oz2)/z_overlap])
-                    move_dist = min(x_overlap/abs(direction[0]+1e-10), y_overlap/abs(direction[1]+1e-10), z_overlap/abs(direction[2]+1e-10))
+                    move_dists = [x_overlap/abs(direction[0]+1e-10), y_overlap/abs(direction[1]+1e-10), z_overlap/abs(direction[2]+1e-10)]
+                    move_dist = min(move_dists)
+
+                    #separate along that one axis only: moving by move_dist along it already clears the overlap, and moving along the other two as well
+                    #meant a fraction of a mm of overlap in z slid whole walls several times as far along the bridge (their centers are far apart in x)
+                    move_axis = move_dists.index(move_dist)
+                    for axis in range(3):
+                        if axis != move_axis:
+                            direction[axis] = 0
 
                     #move objects
-                    if direction[2] > 0:
+                    if direction[0] > 0: #this wall is further along the bridge than the other one: its start and the other's end are the ends that overlap
                         wall[0] += direction[0] * move_dist * 0.5
                         walls[line[5]][1] -= direction[0] * move_dist * 0.5
                     else:
@@ -1712,8 +1749,9 @@ def paper_area_constraint(walls, diaphragms):
     return walls, diaphragms
 
 #TODO: figure out some way to let the heights at each end be independent without messing up geometry
-def height_constraint(unquantized_walls, prev_quantized_height):
-    points = wall_to_points(walls[deck_surfaces[0][0]])
+#everything is measured on the walls passed in (never the editor's globals) so this gives the same answer in the solver's worker processes
+def height_constraint(unquantized_walls, diaphragms, prev_quantized_height):
+    points = wall_to_points(unquantized_walls[deck_surfaces[0][0]])
     top_height = points[deck_surfaces[0][1]][1]
 
     bottom_heights = []
@@ -1731,7 +1769,7 @@ def height_constraint(unquantized_walls, prev_quantized_height):
         point_index = 0
         for w in range(len(unquantized_walls)):
             if active_walls[w]:
-                points = wall_to_points(walls[w])
+                points = wall_to_points(unquantized_walls[w])
                 for p in range(len(points)):
                     if points[p][1] < min_height:
                         min_height = min(min_height, points[p][1])
@@ -1748,7 +1786,12 @@ def height_constraint(unquantized_walls, prev_quantized_height):
         move_wall(unquantized_walls[bottom_indicies[1][0]],[0,-offset],bottom_indicies[1][1])
 
     unquantized_height = top_height - (bottom_heights[0] + bottom_heights[1]) * 0.5
-    new_height = min(round(unquantized_height/rounded_height_increment)*rounded_height_increment,max_height)
+    #never round down to zero height, proportion has to stay invertible for reverse_height_constraint
+    new_height = max(min(round(unquantized_height/rounded_height_increment)*rounded_height_increment,max_height),rounded_height_increment)
+    #stay at the current height until the unquantized height is clearly past the halfway point. Changing height disturbs the walls a little (glued layers get pulled back
+    #to one thickness apart), which moves the unquantized height by a fraction of a mm: without this margin that is enough to flip back and forth between two heights on every call
+    if prev_quantized_height is not None and abs(unquantized_height - prev_quantized_height) < rounded_height_increment*0.5 + height_snap_margin:
+        new_height = prev_quantized_height
     proportion = new_height/unquantized_height
 
     #stretch unquantized walls to match height
@@ -1764,7 +1807,8 @@ def height_constraint(unquantized_walls, prev_quantized_height):
         new_walls.append(wall)
 
     #if quantized height changed, stretch diaphragms to match
-    if not prev_quantized_height:
+    #(diaphragms have no unquantized copy: they start out matching the design as drawn, then follow the quantized height)
+    if prev_quantized_height is None:
         prev_quantized_height = unquantized_height
     if new_height != prev_quantized_height:
         diaphragm_proportion = new_height / prev_quantized_height
@@ -1773,6 +1817,9 @@ def height_constraint(unquantized_walls, prev_quantized_height):
             for i in range(3, len(diaphragm)):
                 if i % 2 == 1:
                     diaphragm[i] *= diaphragm_proportion
+
+    #remember the height the diaphragms now match, otherwise they get rescaled again on every call
+    prev_quantized_height = new_height
 
     return new_walls, unquantized_walls, proportion, prev_quantized_height
 

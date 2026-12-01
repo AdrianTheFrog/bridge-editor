@@ -132,10 +132,8 @@ def section(walls, x, glue_precalculated = None, glue_params = None):
 
     # glue: total glued width at each height
     glue_width = {}
-    if not glue_params:
-        be.walls = walls                 # calc_glue reads the editor's global walls...
-        be.calc_glue(active, x)          # ...and sets be.glue: [y, z, vertical?, length, ...]
-        for g in be.glue:
+    if glue_params is None:              # no precalculated glue: find it for this section
+        for g in be.calc_glue(active, x, walls):   # [y, z, vertical?, length, ...]
             if not g[2]:                 # horizontal glue line
                 z = round(g[1], 3)
                 glue_width[z] = glue_width.get(z, 0) + g[3]

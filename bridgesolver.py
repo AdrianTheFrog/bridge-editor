@@ -42,15 +42,20 @@ def get_params():
 
     return np.array(indices), np.array(increments)
 
+#lowest factor of safety of a design after one pass of the constraints
+def constrained_strength(walls, unquantized_walls, diaphragms, prev_quantized_height, all_glue_before, diaphragm_joins):
+    walls, unquantized_walls, diaphragms, prev_quantized_height = be.solver_constraints(walls, unquantized_walls, diaphragms, prev_quantized_height, all_glue_before, diaphragm_joins)
+    lowest = ba.solve_case(walls, diaphragms, "Load Case 2 later passes", all_glue_before)
+    return lowest[min(lowest, key=lowest.get)]
+
+#base has to come from constrained_strength on the unchanged design (not from the design as it stands), so that the only difference between the two is the nudged parameter
 def test(p, walls, unquantized_walls, diaphragms, prev_quantized_height, indices, increments, base, all_glue_before, diaphragm_joins):
     wallsBefore, unquantized_wallsBefore, diaphragmsBefore, prev_quantized_heightBefore = deepcopy(walls), deepcopy(unquantized_walls), deepcopy(diaphragms), prev_quantized_height
     if indices[p][0] == 0:
         unquantized_wallsBefore[indices[p][1]][indices[p][2]] += increments[p]
     else:
         diaphragmsBefore[indices[p][1]][indices[p][2]] += increments[p]
-    wallsBefore, unquantized_wallsBefore, diaphragmsBefore, prev_quantized_heightBefore = be.solver_constraints(wallsBefore, unquantized_wallsBefore, diaphragmsBefore, prev_quantized_heightBefore, all_glue_before, diaphragm_joins)
-    lowest = ba.solve_case(wallsBefore, diaphragmsBefore, "Load Case 2 later passes", be.all_glue_before)
-    new = lowest[min(lowest, key=lowest.get)]
+    new = constrained_strength(wallsBefore, unquantized_wallsBefore, diaphragmsBefore, prev_quantized_heightBefore, all_glue_before, diaphragm_joins)
     return (new - base) / increments[p]
 
 # def test_range(start, end, walls, unquantized_walls, diaphragms, prev_quantized_height, indices, increments, base):
@@ -77,21 +82,26 @@ if __name__ == "__main__":
     walls, unquantized_walls, diaphragms = be.walls, be.unquantized_walls, be.diaphragms
     prev_quantized_height = None
 
-    while render.is_alive():
+    #one pool of workers for the whole run: starting 15 processes (each importing the editor) every iteration is slow
+    with concurrent.futures.ProcessPoolExecutor(max_workers=NUM_THREADS) as executor:
+        while render.is_alive():
 
-        for i in range(PRE_CONSTRAINT_STEPS):
-            walls, unquantized_walls, diaphragms, prev_quantized_height = be.solver_constraints(walls, unquantized_walls, diaphragms, prev_quantized_height)
+            for i in range(PRE_CONSTRAINT_STEPS):
+                walls, unquantized_walls, diaphragms, prev_quantized_height = be.solver_constraints(walls, unquantized_walls, diaphragms, prev_quantized_height)
 
-        lowest = ba.solve_case(walls, diaphragms, "Load Case 2 later passes", be.all_glue_before)
-        history.append(lowest)
-        base = lowest[min(lowest, key=lowest.get)]
+            lowest = ba.solve_case(walls, diaphragms, "Load Case 2 later passes", be.all_glue_before)
+            history.append(lowest)
+            base = lowest[min(lowest, key=lowest.get)]
 
-        print("-"*100,"\n","base:",base)
+            print("-"*100,"\n","base:",base)
 
-        start = time.perf_counter()
+            start = time.perf_counter()
 
-        with concurrent.futures.ProcessPoolExecutor(max_workers=NUM_THREADS) as executor:
-            future_index = {executor.submit(test, p, walls, unquantized_walls, diaphragms, prev_quantized_height, indices, increments, base, be.all_glue_before, be.solver_diaphragm_joins) : p for p in range(len(increments))}
+            #each test nudges one parameter and then runs the constraints once more. That extra pass moves the design slightly by itself,
+            #so the derivatives are measured against the unchanged design put through the same pass, otherwise every parameter gets the same false slope
+            test_base = constrained_strength(deepcopy(walls), deepcopy(unquantized_walls), deepcopy(diaphragms), prev_quantized_height, be.all_glue_before, be.solver_diaphragm_joins)
+
+            future_index = {executor.submit(test, p, walls, unquantized_walls, diaphragms, prev_quantized_height, indices, increments, test_base, be.all_glue_before, be.solver_diaphragm_joins) : p for p in range(len(increments))}
             for future in concurrent.futures.as_completed(future_index):
                 p = future_index[future]
                 deriv = future.result()
@@ -99,52 +109,52 @@ if __name__ == "__main__":
                 variances[p] = variances[p]*VARIANCE_DECAY + (1.-VARIANCE_DECAY) * deriv * deriv
                 print(f"param: {p}, deriv: {deriv}")
 
-        # total_range = len(increments)
-        # thread_length = total_range // (NUM_THREADS - 1)
-        # lengths = list(range(0, total_range, thread_length)) + [total_range]
+            # total_range = len(increments)
+            # thread_length = total_range // (NUM_THREADS - 1)
+            # lengths = list(range(0, total_range, thread_length)) + [total_range]
 
-        # threads = []
-        # for i in range(len(lengths)-1):
-        #     T = threading.Thread(target=test_range, args=(lengths[i], lengths[i + 1], walls, unquantized_walls, diaphragms, prev_quantized_height, indices, increments, base))
-        #     threads.append(T)
-        # for T in threads:
-        #     T.start()
-        # for T in threads:
-        #     T.join()
+            # threads = []
+            # for i in range(len(lengths)-1):
+            #     T = threading.Thread(target=test_range, args=(lengths[i], lengths[i + 1], walls, unquantized_walls, diaphragms, prev_quantized_height, indices, increments, base))
+            #     threads.append(T)
+            # for T in threads:
+            #     T.start()
+            # for T in threads:
+            #     T.join()
 
-        solve_time = time.perf_counter() - start
-        print(f"solve_time: {solve_time}")
+            solve_time = time.perf_counter() - start
+            print(f"solve_time: {solve_time}")
 
-        # print(momentums)
-        # print(variances)
+            # print(momentums)
+            # print(variances)
 
-        corrected_momentums = momentums / (1. - MOMENTUM_DECAY ** t)
-        corrected_variances = variances / (1. - VARIANCE_DECAY ** t)
+            corrected_momentums = momentums / (1. - MOMENTUM_DECAY ** t)
+            corrected_variances = variances / (1. - VARIANCE_DECAY ** t)
 
-        # print(corrected_momentums)
-        # print(corrected_variances)
-        #
-        # print((corrected_momentums / (corrected_variances ** 0.5 + 1e-8)))
-        #
-        # print(ADJUST_SPEED / CONSTRAINT_SUBSTEPS)
-        #
-        # print((ADJUST_SPEED / CONSTRAINT_SUBSTEPS) * (corrected_momentums / (corrected_variances ** 0.5 + 1e-8)))
+            # print(corrected_momentums)
+            # print(corrected_variances)
+            #
+            # print((corrected_momentums / (corrected_variances ** 0.5 + 1e-8)))
+            #
+            # print(ADJUST_SPEED / CONSTRAINT_SUBSTEPS)
+            #
+            # print((ADJUST_SPEED / CONSTRAINT_SUBSTEPS) * (corrected_momentums / (corrected_variances ** 0.5 + 1e-8)))
 
-        movement = corrected_momentums / (corrected_variances ** 0.5 + 1e-8)
+            movement = corrected_momentums / (corrected_variances ** 0.5 + 1e-8)
 
-        movement *= ADJUST_SPEED / CONSTRAINT_SUBSTEPS
+            movement *= ADJUST_SPEED / CONSTRAINT_SUBSTEPS
 
-        print(movement)
+            print(movement)
 
-        #exit()
+            #exit()
 
-        for i in range(int(CONSTRAINT_SUBSTEPS)):
-            for p in range(len(indices)):
-                if indices[p][0] == 0:
-                    unquantized_walls[indices[p][1]][indices[p][2]] += movement[p]
-                else:
-                    diaphragms[indices[p][1]][indices[p][2]] += movement[p]
-            walls, unquantized_walls, diaphragms, prev_quantized_height = be.solver_constraints(walls, unquantized_walls, diaphragms, prev_quantized_height)
-        be.walls, be.unquantized_walls, be.diaphragms, be.prev_quantized_height = walls, unquantized_walls, diaphragms, prev_quantized_height
+            for i in range(int(CONSTRAINT_SUBSTEPS)):
+                for p in range(len(indices)):
+                    if indices[p][0] == 0:
+                        unquantized_walls[indices[p][1]][indices[p][2]] += movement[p]
+                    else:
+                        diaphragms[indices[p][1]][indices[p][2]] += movement[p]
+                walls, unquantized_walls, diaphragms, prev_quantized_height = be.solver_constraints(walls, unquantized_walls, diaphragms, prev_quantized_height)
+            be.walls, be.unquantized_walls, be.diaphragms, be.prev_quantized_height = walls, unquantized_walls, diaphragms, prev_quantized_height
 
-        t += 1
+            t += 1
