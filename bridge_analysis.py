@@ -1,7 +1,8 @@
 
 import math
-
+import matplotlib.pyplot as plt
 import bridgeeditor as be
+from datetime import datetime
 
 E, MU = 4000, 0.2                          # matboard (BDP handout)
 SIG_T, SIG_C, TAU, TAU_GLUE = 30, 6, 4, 2  # MPa
@@ -79,7 +80,7 @@ def section(walls, x, glue_precalculated = None, glue_params = None):
     for wall in walls:
         #consider walls only as strong as their weakest section in the interval
         #consider absolute start of wall to have no strength as well, as there is a point between the joint of two sections where neither section is (except at start)
-        active.append(wall[0] + (1 if x > 0 else 0) <= x <= wall[1] - 1)
+        active.append(wall[0]  <= x < wall[1])
 
     rects = []      # every piece of matboard: [y, z, width, height]
     flat = []       # horizontal plate centre lines: (y1, y2, z)
@@ -244,9 +245,12 @@ def solve(walls, diaphragm_list):
     results = {}
     sections = {}      # cross-sections already worked out, keyed by which walls are present
     for name, cars in LOAD_CASES.items():
+        FOSs = []
+
         if name not in ENVELOPES:
             ENVELOPES[name] = envelopes(cars)      # depends only on the train, not the bridge
         V, M = ENVELOPES[name]
+
         weight = sum(cars)
         lowest = {}    # lowest FOS of each mode along the span
         for x in range(SPAN + 1): #TODO: make sure this isn't making the first and last 2.5cm too weak
@@ -286,6 +290,11 @@ def solve(walls, diaphragm_list):
                     fos = capacity / demand
                     if mode not in lowest or fos < lowest[mode]:
                         lowest[mode] = fos
+            FOSs.append(M[x] / capacities['compression'])
+
+        plt.plot(range(25,1226),FOSs)
+        plt.xlabel(name)
+        plt.savefig(f"chart {str(datetime.now())}.svg")
         results[name] = (weight, lowest)
     return results
 

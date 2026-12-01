@@ -9,7 +9,7 @@ import concurrent.futures
 PARAM_TEST_INCREMENT_YZ = 0.01
 PARAM_TEST_INCREMENT_X = 1
 
-ADJUST_SPEED = .15
+ADJUST_SPEED = .05
 
 CONSTRAINT_SUBSTEPS = 100.
 PRE_CONSTRAINT_STEPS = 10
@@ -20,6 +20,8 @@ NUM_THREADS = 15
 #optimizer
 MOMENTUM_DECAY = 0.9
 VARIANCE_DECAY = 0.999
+
+np.set_printoptions(linewidth=230)
 
 def get_params():
     indices = []
@@ -95,7 +97,7 @@ if __name__ == "__main__":
 
             print("-"*100,"\n","base:",base)
 
-            start = time.perf_counter()
+            #start = time.perf_counter()
 
             #each test nudges one parameter and then runs the constraints once more. That extra pass moves the design slightly by itself,
             #so the derivatives are measured against the unchanged design put through the same pass, otherwise every parameter gets the same false slope
@@ -107,7 +109,7 @@ if __name__ == "__main__":
                 deriv = future.result()
                 momentums[p] = momentums[p]*MOMENTUM_DECAY + (1.-MOMENTUM_DECAY) * deriv
                 variances[p] = variances[p]*VARIANCE_DECAY + (1.-VARIANCE_DECAY) * deriv * deriv
-                print(f"param: {p}, deriv: {deriv}")
+                #print(f"param: {p}, deriv: {deriv}")
 
             # total_range = len(increments)
             # thread_length = total_range // (NUM_THREADS - 1)
@@ -122,8 +124,8 @@ if __name__ == "__main__":
             # for T in threads:
             #     T.join()
 
-            solve_time = time.perf_counter() - start
-            print(f"solve_time: {solve_time}")
+            #solve_time = time.perf_counter() - start
+            #print(f"solve_time: {solve_time}")
 
             # print(momentums)
             # print(variances)
