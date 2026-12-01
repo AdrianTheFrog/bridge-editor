@@ -41,7 +41,7 @@ for d in range(len(be.diaphragms)):
         )
         dwg.add(rect)
 
-dwg.saveas("areas.txt")
+dwg.saveas("areas.svg")
 
 sum_wall_area = 0
 for wall in be.walls:
@@ -56,3 +56,5 @@ for diaphragm in be.diaphragms:
         sum_diaphragm_area += rect[2] * rect[3]
 
 print((sum_wall_area + sum_diaphragm_area) / (1016*813))
+
+print(be.walls[6])
