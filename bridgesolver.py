@@ -9,7 +9,7 @@ import concurrent.futures
 PARAM_TEST_INCREMENT_YZ = 0.01
 PARAM_TEST_INCREMENT_X = 1
 
-ADJUST_SPEED = .15
+ADJUST_SPEED = .3
 
 CONSTRAINT_SUBSTEPS = 100.
 PRE_CONSTRAINT_STEPS = 10
@@ -44,14 +44,21 @@ def get_params():
 
 def test(p, walls, unquantized_walls, diaphragms, prev_quantized_height, indices, increments, base, all_glue_before, diaphragm_joins):
     wallsBefore, unquantized_wallsBefore, diaphragmsBefore, prev_quantized_heightBefore = deepcopy(walls), deepcopy(unquantized_walls), deepcopy(diaphragms), prev_quantized_height
+    wallsBefore, unquantized_wallsBefore, diaphragmsBefore, prev_quantized_heightBefore = be.solver_constraints(wallsBefore, unquantized_wallsBefore, diaphragmsBefore, prev_quantized_heightBefore, all_glue_before, diaphragm_joins)
+    lowest = ba.solve_case(wallsBefore, diaphragmsBefore, "Load Case 2 later passes", be.all_glue_before)
+    new_base = lowest[min(lowest, key=lowest.get)]
     if indices[p][0] == 0:
         unquantized_wallsBefore[indices[p][1]][indices[p][2]] += increments[p]
     else:
         diaphragmsBefore[indices[p][1]][indices[p][2]] += increments[p]
+    w1 = unquantized_wallsBefore[0].copy()
     wallsBefore, unquantized_wallsBefore, diaphragmsBefore, prev_quantized_heightBefore = be.solver_constraints(wallsBefore, unquantized_wallsBefore, diaphragmsBefore, prev_quantized_heightBefore, all_glue_before, diaphragm_joins)
+    w2 = unquantized_wallsBefore[0].copy()
     lowest = ba.solve_case(wallsBefore, diaphragmsBefore, "Load Case 2 later passes", be.all_glue_before)
     new = lowest[min(lowest, key=lowest.get)]
-    return (new - base) / increments[p]
+    if p < 10:
+        print(p, f"base: {new_base}, new: {new}", w1, w2)
+    return (new - new_base) / increments[p]
 
 # def test_range(start, end, walls, unquantized_walls, diaphragms, prev_quantized_height, indices, increments, base):
 #     derivs = []

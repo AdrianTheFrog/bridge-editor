@@ -1731,7 +1731,7 @@ def height_constraint(unquantized_walls, prev_quantized_height):
         point_index = 0
         for w in range(len(unquantized_walls)):
             if active_walls[w]:
-                points = wall_to_points(walls[w])
+                points = wall_to_points(unquantized_walls[w])
                 for p in range(len(points)):
                     if points[p][1] < min_height:
                         min_height = min(min_height, points[p][1])
