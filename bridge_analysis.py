@@ -71,7 +71,7 @@ def envelopes(cars):
     return V_env, M_env
 
 
-def section(walls, x):
+def section(walls, x, glue_precalculated = None, glue_params = None):
     """Cross-section at editor x.  Returns the moment (N*mm) or shear force (N)
     that fails each mode, the webs, and the shear stress per N of shear
     (shear buckling is worked out later because it needs the diaphragm spacing)."""
@@ -131,13 +131,21 @@ def section(walls, x):
     sigma_top = (top - zbar) / I                     # top-flange stress per N*mm of moment
 
     # glue: total glued width at each height
-    be.walls = walls                 # calc_glue reads the editor's global walls...
-    be.calc_glue(active, x)          # ...and sets be.glue: [y, z, vertical?, length, ...]
     glue_width = {}
-    for g in be.glue:
-        if not g[2]:                 # horizontal glue line
-            z = round(g[1], 3)
-            glue_width[z] = glue_width.get(z, 0) + g[3]
+    if not glue_params:
+        be.walls = walls                 # calc_glue reads the editor's global walls...
+        be.calc_glue(active, x)          # ...and sets be.glue: [y, z, vertical?, length, ...]
+        for g in be.glue:
+            if not g[2]:                 # horizontal glue line
+                z = round(g[1], 3)
+                glue_width[z] = glue_width.get(z, 0) + g[3]
+    else:
+        glue_width = {}
+        for g in range(len(glue_precalculated)):
+            if active[glue_precalculated[g][0]] and active[glue_precalculated[g][1]]:
+                if not glue_params[g][2]:
+                    z = round(glue_params[g][1], 3)
+                    glue_width[z] = glue_width.get(z, 0) + glue_params[g][3]
 
     # top flange: the highest horizontal plate, plus any plates glued straight under it
     heights = []
@@ -284,7 +292,7 @@ def solve(walls, diaphragm_list):
     return results
 
 #TODO: add self weight to shear and moments
-def solve_case(walls, diaphragm_list, case):
+def solve_case(walls, diaphragm_list, case, glue_precalculated):
     """Analyse editor wall and diaphragm lists under one case, returning factor of safety."""
     diaphragms = []
     for d in diaphragm_list:
@@ -296,9 +304,11 @@ def solve_case(walls, diaphragm_list, case):
         ENVELOPES[case] = envelopes(cars)      # depends only on the train, not the bridge
     V, M = ENVELOPES[case]
 
+    glue_params = be.calc_all_glue_params(walls, glue_precalculated)
+
     lowest = {}    # lowest FOS of each mode along the span
     for x in range(SPAN + 1): #TODO: make sure this isn't making the first and last 2.5cm too weak
-        cap, webs, tau_per_V = section(walls, x + SUPPORT)
+        cap, webs, tau_per_V = section(walls, x + SUPPORT, glue_precalculated, glue_params)
 
         # diaphragm spacing a around x (the larger panel if x is on a diaphragm);
         # stays 0 if there is no diaphragm on one side of x

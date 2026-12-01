@@ -465,23 +465,24 @@ def draw_and_calc_selection():
                 wall_lines += [cur_lines[l] + [i, l] for l in range(len(cur_lines))] #vertical? y_lower, z_lower, y_higher, z_higher, wall id, line number
                 distances += [calc_line_to_point_dist(line, mouse_pos_world) for line in cur_lines]
 
-        i = np.argmin(distances)
-        if distances[i] * camera_zoom < selection_dist:
-            line = wall_lines[i]
-            basicprog['col'] = (1,0.3,0.1,0.2)
-            axis = int(line[0])
-            points = [[line[1+axis],line[2-axis] - glue_render_thickness],
-                                [line[3+axis],line[2-axis] - glue_render_thickness],
-                                [line[1+axis],line[2-axis] + glue_render_thickness],
-                                [line[3+axis],line[2-axis] + glue_render_thickness]]
-            if line[0]:
-                points = np.flip(points, axis=1)
-            data = np.array(((points - camera_center) * camera_zoom * axis_scale).flatten(),dtype=np.float32).tobytes()
-            rect_buf.write(data)
-            rect_vao.render(moderngl.TRIANGLE_STRIP)
-            if not (closest_wall_line[0] == line[5] and closest_wall_line[1] == line[6]):
-                ui_redraw = True
-                closest_wall_line = [line[5], line[6]]
+        if len(distances) > 0:
+            i = np.argmin(distances)
+            if distances[i] * camera_zoom < selection_dist:
+                line = wall_lines[i]
+                basicprog['col'] = (1,0.3,0.1,0.2)
+                axis = int(line[0])
+                points = [[line[1+axis],line[2-axis] - glue_render_thickness],
+                                    [line[3+axis],line[2-axis] - glue_render_thickness],
+                                    [line[1+axis],line[2-axis] + glue_render_thickness],
+                                    [line[3+axis],line[2-axis] + glue_render_thickness]]
+                if line[0]:
+                    points = np.flip(points, axis=1)
+                data = np.array(((points - camera_center) * camera_zoom * axis_scale).flatten(),dtype=np.float32).tobytes()
+                rect_buf.write(data)
+                rect_vao.render(moderngl.TRIANGLE_STRIP)
+                if not (closest_wall_line[0] == line[5] and closest_wall_line[1] == line[6]):
+                    ui_redraw = True
+                    closest_wall_line = [line[5], line[6]]
         else:
             if not (closest_wall_line[0] is None):
                 ui_redraw = True
@@ -1363,7 +1364,7 @@ def add_wall_diaphragm_join():
 #wall format: x_start, x_end, y, z, vertical?, dist, +[dist]*n (signed dist)
 #diaphragm format: x, y, z, dist, +[dist]*n (signed dist). Always starts vertical.
 #line format: vertical?, y_lower, z_lower, y_higher, z_higher
-def solve_join_constraints(round_x = True, joins = [], update_join = True): #joins = wall_diaphragm_joins, update_join = True):
+def solve_join_constraints(walls, diaphragms, round_x = True, joins = [], update_join = True): #joins = wall_diaphragm_joins, update_join = True):
     for j in range(len(joins)):
         join = joins[j]
         wall = walls[join[0]]
@@ -1418,9 +1419,35 @@ def solve_join_constraints(round_x = True, joins = [], update_join = True): #joi
         if update_join:
             joins[j] = [join[0], join[1], join[2], join[3], join[4], join_x, y1, z1, y2, z2]
 
+    return walls, diaphragms
+
+def calc_all_glue_params(walls, glue_precalculated):
+    wall_lines = {}
+    for i in range(len(walls)):
+        cur_lines = points_to_lines(wall_to_points(walls[i]))
+        for l in range(len(cur_lines)):
+            wall_lines[(i, l)] = cur_lines[l] #(wall id, line number) : [vertical? y_lower, z_lower, y_higher, z_higher]
+
+    all_glue_params = []
+    for glue in all_glue_before:
+        line1 = wall_lines[(glue[0],glue[2])]
+        line2 = wall_lines[(glue[1],glue[3])]
+        axis = line1[0]
+        max_bottom = max(line1[1+axis],line2[1+axis])
+        min_top = min(line1[3+axis],line2[3+axis])
+        if axis == 1: #(vertical)
+            all_glue_params.append([(line1[1] + line2[1])/2, max_bottom, True, min_top-max_bottom])
+        else:
+            all_glue_params.append([max_bottom, (line1[2] + line2[2])/2, False, min_top-max_bottom])
+
+    return all_glue_params
+
 #constraint for solver. does not happen in editor
-def solver_constraints(): #glue format: y, z, vertical?, dist, wall 1 id, wall 2 id, line 1 index, line 2 index
-    global all_glue_before, walls, unquantized_walls
+def solver_constraints(walls, unquantized_walls, diaphragms, prev_quantized_height, all_glue_before_l = None, solver_diaphragm_joins_l = None): #glue format: y, z, vertical?, dist, wall 1 id, wall 2 id, line 1 index, line 2 index
+    global all_glue_before
+
+    if all_glue_before_l:
+        all_glue_before = all_glue_before_l
 
     if not all_glue_before:
         all_glue_before = set()
@@ -1435,23 +1462,30 @@ def solver_constraints(): #glue format: y, z, vertical?, dist, wall 1 id, wall 2
             for gl in glue:
                 identifier = (gl[4], gl[5], gl[6], gl[7])
                 all_glue_before.add(identifier)
+        all_glue_before = list(all_glue_before)
 
     global solver_diaphragm_joins
+
+    if solver_diaphragm_joins_l:
+        solver_diaphragm_joins = solver_diaphragm_joins_l
 
     if not solver_diaphragm_joins:
         solver_diaphragm_joins = calc_potential_joins(all_lines=True)
 
-    walls, proportion = height_constraint(unquantized_walls) #using the technique where the derivatives adjust an unquantized version but strength is calculated from the quantization (known as quantization aware training)
-    solve_join_constraints(False, solver_diaphragm_joins, False)
-    line_intersection_constraint()
-    paper_area_constraint()
-    paper_dimensions_constraint()
-    enforce_top_surface_bounds()
-    solve_glue_constraints(all_glue_before)
+    #using the technique where the derivatives adjust an unquantized version but strength is calculated from the quantization (known as quantization aware training)
+    walls, unquantized_walls, proportion, prev_quantized_height = height_constraint(unquantized_walls, prev_quantized_height)
+
+    walls, diaphragms = solve_join_constraints(walls, diaphragms, False, solver_diaphragm_joins, False)
+    walls = line_intersection_constraint(walls)
+    walls, diaphragms = paper_area_constraint(walls, diaphragms)
+    walls = paper_dimensions_constraint(walls)
+    walls = enforce_top_surface_bounds(walls)
+    walls = solve_glue_constraints(all_glue_before, walls)
     unquantized_walls = reverse_height_constraint(walls, proportion)
 
-def solve_glue_constraints(all_glue_before):
-    all_correct = True
+    return walls, unquantized_walls, diaphragms, prev_quantized_height
+
+def solve_glue_constraints(all_glue_before, walls):
     for gl in all_glue_before:
         wall1 = walls[gl[0]]
         wall2 = walls[gl[1]]
@@ -1483,7 +1517,7 @@ def solve_glue_constraints(all_glue_before):
 
             move_wall(wall1, [0,z + offset - wall1_line[2]],gl[2])
             move_wall(wall2, [0,z - offset - wall2_line[2]],gl[3])
-    return all_correct
+    return walls
 
 def sign(x):
     return float(x > 0) - float(x < 0)
@@ -1503,7 +1537,7 @@ def wall_to_lines_no_intersect(wall):
 
     return lines
 
-def line_intersection_constraint():
+def line_intersection_constraint(walls):
     lines = []
     for w in range(len(walls)):
         orig_lines = wall_to_lines_no_intersect(walls[w])
@@ -1575,11 +1609,12 @@ def line_intersection_constraint():
                 y += dist
             vertical = not vertical
         I += len(wall)-5
+    return walls
 
 #wall format: x_start, x_end (not inclusive), y, z, vertical?, dist, +[dist]*n (signed dist)
 #diaphragm format: x, y, z, dist, +[dist]*n (signed dist). Always starts vertical.
 #join format: [wall index, diaphragm index, wall_line_index, diaphragm_line_index, Vertical?, x, y1, z1, y2, z2]
-def mirror():
+def mirror(walls, diaphragms):
     #mirror walls
     for w in range(len(walls)-1,-1,-1):
         if walls[w][0] > bridge_length/2: #remove walls on 2nd half
@@ -1600,8 +1635,9 @@ def mirror():
             new_diaphragm = diaphragms[d].copy()
             new_diaphragm[0] = bridge_length - diaphragms[d][0]
             diaphragms.append(new_diaphragm)
+    return walls, diaphragms
 
-def enforce_top_surface_bounds():
+def enforce_top_surface_bounds(walls):
     min_x_index = 0
     min_x = 1e10
     max_x_index = 0
@@ -1628,8 +1664,9 @@ def enforce_top_surface_bounds():
             walls[s[0]][s[1] + 5] = 100
         elif (walls[s[0]][s[1] + 5] < 0) and (walls[s[0]][s[1] + 5] > -100):
             walls[s[0]][s[1] + 5] = -100
+    return walls
 
-def paper_dimensions_constraint():
+def paper_dimensions_constraint(walls):
     #x
     for wall in walls:
         if wall[1] - wall[0] > max_wall_length:
@@ -1645,8 +1682,9 @@ def paper_dimensions_constraint():
             diff = max_wall_width / sum_dist
             for i in range(5, len(wall)):
                 wall[i] *= diff
+    return walls
 
-def paper_area_constraint():
+def paper_area_constraint(walls, diaphragms):
     sum_wall_area = 0
     for wall in walls:
         sum_dist = 0
@@ -1671,11 +1709,10 @@ def paper_area_constraint():
             diaphragm[2] *= diff
             for i in range(3, len(diaphragm)):
                 diaphragm[i] *= diff
+    return walls, diaphragms
 
 #TODO: figure out some way to let the heights at each end be independent without messing up geometry
-def height_constraint(unquantized_walls):
-    global prev_quantized_height
-
+def height_constraint(unquantized_walls, prev_quantized_height):
     points = wall_to_points(walls[deck_surfaces[0][0]])
     top_height = points[deck_surfaces[0][1]][1]
 
@@ -1737,8 +1774,7 @@ def height_constraint(unquantized_walls):
                 if i % 2 == 1:
                     diaphragm[i] *= diaphragm_proportion
 
-    prev_quantized_height = new_height
-    return new_walls, proportion
+    return new_walls, unquantized_walls, proportion, prev_quantized_height
 
 def reverse_height_constraint(walls, proportion):
     inv_proportion = 1./proportion
