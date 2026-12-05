@@ -1,5 +1,5 @@
 import bridgeeditor as be
-
+from random import random
 import svgwrite
 
 dwg = svgwrite.Drawing(size=(1016, 813))
@@ -22,9 +22,7 @@ for w in range(len(be.walls)):
     rect = dwg.rect(
         insert=(500, 500),
         size=(wall[1] - wall[0], sum),
-        fill='blue',
-        stroke='black',
-        stroke_width=2,
+        fill=f"rgb({int(random()*50)},{int(random()*50)},{205+int(random()*50)})",
     )
     dwg.add(rect)
 
@@ -35,9 +33,7 @@ for d in range(len(be.diaphragms)):
         rect = dwg.rect(
             insert=(500, 500),
             size=(re[2], re[3]),
-            fill='green',
-            stroke='black',
-            stroke_width=2,
+            fill=f"rgb({int(random()*50)},{155+int(random()*50)},{int(random()*50)})",
         )
         dwg.add(rect)
 
@@ -57,4 +53,4 @@ for diaphragm in be.diaphragms:
 
 print((sum_wall_area + sum_diaphragm_area) / (1016*813))
 
-print(be.walls[6])
+print(be.walls[22])

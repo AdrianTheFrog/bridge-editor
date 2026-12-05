@@ -290,7 +290,7 @@ def solve(walls, diaphragm_list):
                     fos = capacity / demand
                     if mode not in lowest or fos < lowest[mode]:
                         lowest[mode] = fos
-            FOSs.append(M[x] / capacities['compression'])
+            FOSs.append(M[x] / capacities['shear buckling'])
 
         plt.plot(range(25,1226),FOSs)
         plt.xlabel(name)
