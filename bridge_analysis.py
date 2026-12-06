@@ -245,7 +245,7 @@ def solve(walls, diaphragm_list):
     results = {}
     sections = {}      # cross-sections already worked out, keyed by which walls are present
     for name, cars in LOAD_CASES.items():
-        FOSs = []
+        #FOSs = []
 
         if name not in ENVELOPES:
             ENVELOPES[name] = envelopes(cars)      # depends only on the train, not the bridge
@@ -290,11 +290,16 @@ def solve(walls, diaphragm_list):
                     fos = capacity / demand
                     if mode not in lowest or fos < lowest[mode]:
                         lowest[mode] = fos
-            FOSs.append(M[x] / capacities['shear buckling'])
+            #FOSs.append(M[x] / capacities['shear buckling'])
 
-        plt.plot(range(25,1226),FOSs)
+        plt.plot(range(25,1226),V)
         plt.xlabel(name)
-        plt.savefig(f"chart {str(datetime.now())}.svg")
+        plt.savefig(f"../SFE_{name}_{str(datetime.now())}.svg")
+        plt.close()
+        plt.plot(range(25,1226),M)
+        plt.xlabel(name)
+        plt.savefig(f"../BME_{name}_{str(datetime.now())}.svg")
+        plt.close()
         results[name] = (weight, lowest)
     return results
 
